@@ -1,0 +1,40 @@
+Apache HTTP Server 2.4.71
+------------------------
+Upstream release archive:
+https://archive.apache.org/dist/httpd/httpd-2.4.71.tar.bz2
+Official SHA-512:
+https://downloads.apache.org/httpd/httpd-2.4.71.tar.bz2.sha512
+b0eca2692e7672226e9b80e21ad64d7eda48bd5f3a1b774e3719baaa8a38e618e0ba5a9ea4fd077db306699d6b77d4b122a1f5fdc330a105d29ce6fc96ed167e
+
+The vendored httpd-2.4.71-harbordav.tar.bz2 contains the 95 regular files named
+in httpd-files.txt. They comprise the compiled Apache core, mod_so, HTTP,
+mod_autoindex, gen_test_char, their upstream header dependencies, the module
+list generator and the original LICENSE and NOTICE. Source contents are
+unchanged. Input archive metadata is discarded. Paths are sorted and stored
+in bzip2-compressed USTAR format with fixed modes and zero uid, gid and mtime.
+
+Subset SHA-256:
+2eb102c7b7638033ab6ffaf5a2e7ec25e64e85776c82825c8273327344178395
+
+To reproduce the subset, download the upstream release archive and run from
+this Vendor directory with Python 3:
+  python3 make-httpd-subset.py /path/to/httpd-2.4.71.tar.bz2 /tmp/httpd-2.4.71-harbordav.tar.bz2
+  shasum -a 256 /tmp/httpd-2.4.71-harbordav.tar.bz2
+
+make-httpd-subset.py first verifies the upstream checksum. The application
+build requires only the included subset. Tools/build-httpd.sh verifies its
+SHA-256 before extraction, then applies Tools/Apache/listings.patch for
+HarborDAV's HTML listing controls. Normal builds do not need Python, network
+access or upstream test files. When updating Apache, review the upstream
+translation-unit lists and include dependencies, regenerate the manifest and
+checksums, and exercise the bundled helper with the system modules.
+
+PCRE2 public C header, release tag pcre2-10.47
+--------------------------------------------
+https://raw.githubusercontent.com/PCRE2Project/pcre2/pcre2-10.47/src/pcre2.h.generic
+The unmodified header is stored as pcre2.h. SHA-256:
+058462dc030e845ee627e19ac36347f561f5cc44d89eaf1c0010f2b363ab68d5
+
+LICENSE-pcre2 reproduces the upstream BSD notice. macOS supplies the library
+at runtime, along with APR, APR-util and the other dynamically loaded Apache
+modules. The build also uses Apache configuration headers from the macOS SDK.

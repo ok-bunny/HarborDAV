@@ -1,0 +1,84 @@
+--- a/modules/generators/mod_autoindex.c
++++ b/modules/generators/mod_autoindex.c
+@@ -44,6 +44,8 @@
+ #include "util_script.h"
+ 
+ #include "mod_core.h"
++/* Modified for HarborDAV: browser controls for hidden files. */
++#include "harbor_visibility.h"
+ 
+ module AP_MODULE_DECLARE_DATA autoindex_module;
+ 
+@@ -1304,8 +1306,9 @@
+                                         autoindex_config_rec *d,
+                                         request_rec *r, char keyid,
+                                         char direction,
+-                                        const char *pattern)
+-{
++                                        const char *pattern, int show_hidden)
++{
++    char *path;
+     request_rec *rr;
+     struct ent *p;
+     int show_forbidden = 0;
+@@ -1330,8 +1333,8 @@
+         return (NULL);
+     }
+ 
+-    if (ignore_entry(d, ap_make_full_path(r->pool,
+-                                          r->filename, dirent->name))) {
++    path = ap_make_full_path(r->pool, r->filename, dirent->name);
++    if (ignore_entry(d, path) || (!show_hidden && harbor_file_is_hidden(dirent->name, path))) {
+         return (NULL);
+     }
+ 
+@@ -2029,6 +2032,8 @@
+     char *colargs;
+     char *fullpath;
+     apr_size_t dirpathlen;
++    int show_hidden = 0;
++    const char *index_args = harbor_index_args(r->pool, r->args, &show_hidden);
+     char *ctype = "text/html";
+     char *charset;
+ 
+@@ -2093,7 +2098,7 @@
+     else {
+         char fval[5], vval[5], *ppre = "", *epattern = "";
+         fval[0] = '\0'; vval[0] = '\0';
+-        qstring = r->args;
++        qstring = index_args;
+ 
+         while (qstring && *qstring) {
+ 
+@@ -2189,7 +2194,8 @@
+                 qstring = NULL;
+             }
+         }
+-        colargs = apr_pstrcat(r->pool, fval, vval, ppre, epattern, NULL);
++        colargs = apr_pstrcat(r->pool, fval, vval, ppre, epattern,
++                              show_hidden ? "&amp;showHidden=1" : "", NULL);
+     }
+ 
+     /* Spew HTML preamble */
+@@ -2202,6 +2208,12 @@
+     emit_head(r, autoindex_conf->header,
+               autoindex_opts & SUPPRESS_PREAMBLE,
+               autoindex_opts & EMIT_XHTML, title_name);
++
++    ap_rvputs(r, "<noscript><p><a href=\"?",
++              index_args ? ap_escape_html(r->pool, index_args) : "",
++              index_args && *index_args ? "&amp;" : "",
++              show_hidden ? "showHidden=0\">不显示隐藏文件" : "showHidden=1\">显示隐藏文件",
++              "</a></p></noscript>\n", NULL);
+ 
+     /*
+      * Since we don't know how many dir. entries there are, put them into a
+@@ -2246,7 +2258,7 @@
+             dirent.valid |= APR_FINFO_NAME;
+         }
+         p = make_autoindex_entry(&dirent, autoindex_opts, autoindex_conf, r,
+-                                 keyid, direction, pstring);
++                                 keyid, direction, pstring, show_hidden);
+         if (p != NULL) {
+             p->next = head;
+             head = p;
