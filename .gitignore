@@ -1,0 +1,12 @@
+.DS_Store
+._*
+/build/
+/dist/
+*.xcuserstate
+xcuserdata/
+# Local share settings, runtime credentials, and TLS key material
+shares.json
+*.p12
+*.pfx
+*.key
+*.pem
