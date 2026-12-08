@@ -211,9 +211,8 @@
     .hd-top { background:var(--paper); border-bottom:1px solid var(--line) }
     .hd-bar { display:flex; justify-content:space-between; align-items:center; min-height:58px; gap:16px }
     .hd-brand { display:inline-flex; align-items:center; gap:9px; font-size:18px; font-weight:700; letter-spacing:-.035em }
-    .hd-logo,.hd-drive { flex:none; display:grid; place-items:center }
-    .hd-logo { width:30px; height:30px; background:var(--solid); color:var(--on-solid); border-radius:8px }
-    .hd-drive { width:31px; height:31px; background:var(--faint); color:var(--active); border-radius:7px }
+    .hd-logo { flex:none; display:block; object-fit:contain }
+    .hd-drive { flex:none; display:grid; place-items:center; width:31px; height:31px; background:var(--faint); color:var(--active); border-radius:7px }
     .hd-device { width:18px; height:14px; border:1.5px solid currentColor; border-radius:3px; position:relative }
     .hd-device::before { content:''; position:absolute; inset:5px 0 auto; border-top:1.5px solid currentColor }
     .hd-device::after { content:''; position:absolute; right:2px; bottom:1.5px; width:2px; height:2px; background:currentColor; border-radius:50% }
@@ -312,8 +311,8 @@
   const labels = { Name:"名称", "Last modified":"修改时间", Size:"大小", Description:"描述" };
   const classes = { Name:"hd-name", "Last modified":"hd-date", Size:"hd-size" };
 
-  function drive(className) {
-    const shell = element("span", undefined, className);
+  function drive() {
+    const shell = element("span", undefined, "hd-drive");
     shell.setAttribute("aria-hidden", "true");
     shell.append(element("i", undefined, "hd-device"));
     return shell;
@@ -340,7 +339,11 @@
     const home = element("a", undefined, "hd-brand");
     home.href = "/";
     home.setAttribute("aria-label", "HarborDAV 共享首页");
-    home.append(drive("hd-logo"), element("span", "HarborDAV"));
+    const logo = element("img", undefined, "hd-logo");
+    logo.alt = "";
+    logo.width = logo.height = 30;
+    logo.src = "/.harbordav/brand-v1/mark.png";
+    home.append(logo, element("span", "HarborDAV"));
     const readOnly = harborConfig.readOnly;
     let showHidden = servedChoice;
     bar.append(home, element("span", readOnly ? "只读访问" : "可读写", "hd-permission" + (readOnly ? "" : " hd-write")));
@@ -374,7 +377,7 @@
       const links = Array.from(nav.querySelectorAll("a"));
       for (const link of links) {
         const name = element("span", link.textContent);
-        link.replaceChildren(drive("hd-drive"), name);
+        link.replaceChildren(drive(), name);
       }
       async function checkMounts() {
         await Promise.all(links.map(async link => {
