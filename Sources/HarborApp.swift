@@ -52,16 +52,9 @@ private final class StatusDropView: NSView {
 
 private final class HarborDelegate: NSObject, NSApplicationDelegate {
     private lazy var store = ShareStore()
-    private var window: NSWindow!
-    private var status: NSStatusItem!
-    private var quickMenu: NSMenu?
-    private var subscription: AnyCancellable?
-
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.regular)
-        installMenu()
+    private lazy var window: NSWindow = {
         let view = NSHostingController(rootView: MainView(store: store))
-        window = NSWindow(contentViewController: view)
+        let window = NSWindow(contentViewController: view)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.title = "HarborDAV"
         window.isReleasedWhenClosed = false
@@ -69,6 +62,14 @@ private final class HarborDelegate: NSObject, NSApplicationDelegate {
         window.contentMinSize = NSSize(width: 720, height: 510)
         window.center()
         window.setFrameAutosaveName("HarborDAV.Main")
+        return window
+    }()
+    private var status: NSStatusItem!
+    private var quickMenu: NSMenu?
+    private var subscription: AnyCancellable?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        installMenu()
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = status.button {
             let overlay = StatusDropView(frame: button.bounds)
@@ -81,8 +82,8 @@ private final class HarborDelegate: NSObject, NSApplicationDelegate {
         subscription = store.objectWillChange
             .debounce(for: .milliseconds(120), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.refreshStatus() }
-        showWindow()
         store.restoreServices()
+        if store.shares.isEmpty { showWindow() }
     }
 
     private func refreshStatus() {
@@ -106,8 +107,10 @@ private final class HarborDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showWindow() {
-        window?.makeKeyAndOrderFront(nil)
+        if NSApp.isHidden { NSApp.unhide(nil) }
+        if window.isMiniaturized { window.deminiaturize(nil) }
         NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
     }
 
     @objc private func toggleFromMenu(_ item: NSMenuItem) {
@@ -175,7 +178,7 @@ private final class HarborDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showWindow()
-        return true
+        return false
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationWillTerminate(_ notification: Notification) { store.shutdown() }
@@ -186,6 +189,7 @@ enum HarborApp {
     static func main() {
         umask(0o077)
         let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
         let delegate = HarborDelegate()
         app.delegate = delegate
         withExtendedLifetime(delegate) { app.run() }

@@ -85,6 +85,7 @@ private final class DAVRun {
 
 final class DAVService {
     private var current: DAVRun?
+    private static let markPath = "/.harbordav/brand-v1/mark"
 
     // HTTPD runs as an unprivileged, single-process threaded server. The pipe's
     // write end belongs only to this app. EOF also works when the app crashes.
@@ -103,7 +104,7 @@ final class DAVService {
     exit "$result"
     """
 
-    func start(share: Share, stateDirectory: URL, credentialsFile: URL?, identity: TLSIdentity?,
+    func start(share: Share, stateDirectory: URL, resourceDirectory: URL, credentialsFile: URL?, identity: TLSIdentity?,
                onLog: @escaping (String) -> Void, onExit: @escaping (String?) -> Void) throws {
         if current?.process.isRunning == true { throw DAVError("此共享已在运行。") }
         let token = UUID().uuidString
@@ -119,7 +120,7 @@ final class DAVService {
         guard FileManager.default.isExecutableFile(atPath: helper.path) else {
             throw DAVError("缺少 HarborHTTPD 服务组件，请重新复制完整应用。")
         }
-        let (config, profile) = try makeConfiguration(share, stateDirectory, credentialsFile, identity, token, helper)
+        let (config, profile) = try makeConfiguration(share, stateDirectory, credentialsFile, identity, token, helper, resourceDirectory)
         let configFile = stateDirectory.appendingPathComponent("httpd.conf")
         let sandboxFile = stateDirectory.appendingPathComponent("httpd.sb")
         try FileManager.default.createDirectory(at: stateDirectory.appendingPathComponent("runtime"),
@@ -235,7 +236,7 @@ final class DAVService {
     }
 
     private func makeConfiguration(_ share: Share, _ state: URL, _ credentials: URL?,
-                                   _ identity: TLSIdentity?, _ token: String, _ helper: URL) throws -> (String, String) {
+                                   _ identity: TLSIdentity?, _ token: String, _ helper: URL, _ resources: URL) throws -> (String, String) {
         var ip = in_addr()
         guard inet_pton(AF_INET, share.host, &ip) == 1, (1...65535).contains(share.port) else {
             throw DAVError("监听地址或端口无效。")
@@ -246,6 +247,8 @@ final class DAVService {
         let root = try shareDirectory(share.folder, privateDirectory: state)
         var modules = ["mpm_worker", "unixd", "authz_core", "log_config", "dir", "mime",
                        "dav", "dav_fs", "allowmethods", "alias", "headers", "setenvif"]
+        let useDefaultIcon = !share.mounts.contains { $0.name.caseInsensitiveCompare("favicon.ico") == .orderedSame }
+        if useDefaultIcon { modules.append("rewrite") }
         if share.authentication {
             modules += ["authn_core", "authn_file", "authz_user", share.digestAuth ? "auth_digest" : "auth_basic"]
         }
@@ -314,13 +317,16 @@ final class DAVService {
 
             """
         }
+        var head = "<link rel='icon' type='image/x-icon' href='\(Self.markPath).ico'>" +
+                   "<link rel='apple-touch-icon' sizes='180x180' href='\(Self.markPath).png'>"
         let script = state.appendingPathComponent("web/index.js")
         if FileManager.default.fileExists(atPath: script.path) {
             let encoded = try Data(contentsOf: script).base64EncodedString()
             // No private state path is ever exposed via an HTTP alias.
-            config += "IndexHeadInsert \"<script nonce='\(token)' src='data:application/javascript;base64,\(encoded)'></script>\"\n"
+            head += "<script nonce='\(token)' src='data:application/javascript;base64,\(encoded)'></script>"
             config += "Header always set Content-Security-Policy \"default-src 'none'; connect-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'nonce-\(token)'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'\" \"expr=-d %{REQUEST_FILENAME}\"\n"
         }
+        config += "IndexHeadInsert \(try quoted(head))\n"
         var mountNames = Set<String>()
         var roots = ["/"]
         var folders = [root]
@@ -393,12 +399,50 @@ final class DAVService {
         </LocationMatch>
 
         """
+        // Resolve the traditional URL before authorization so anonymous bookmark
+        // readers can discover the icon. Files, directories (even aliases), links
+        // and all DAV methods retain their normal sharing semantics.
+        if useDefaultIcon {
+            config += """
+            RewriteEngine On
+            RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+            RewriteCond "%{DOCUMENT_ROOT}/favicon.ico" !-f
+            RewriteCond "%{DOCUMENT_ROOT}/favicon.ico" !-d
+            RewriteCond "%{DOCUMENT_ROOT}/favicon.ico" !-l
+            RewriteRule "^/favicon\\.ico$" "\(Self.markPath).ico" [PT,L]
+
+            """
+        }
+        // All other reserved paths still match the deny rule above.
+        let resourceRoot = try physicalURL(resources.path)
+        var icons: [URL] = []
+        for (ext, mime) in [("ico", "image/x-icon"), ("png", "image/png")] {
+            let file = resourceRoot.appendingPathComponent("harbor-mark." + ext)
+            var entry = stat()
+            guard lstat(file.path, &entry) == 0, (entry.st_mode & S_IFMT) == S_IFREG else {
+                throw DAVError("找不到站点图标，请确认应用资源完整。")
+            }
+            let route = Self.markPath + "." + ext
+            let match = "^" + NSRegularExpression.escapedPattern(for: route) + "$"
+            config += "Alias \(try quoted(route)) \(try quoted(file.path))\n"
+            config += "<LocationMatch \(try quoted(match))>\n"
+            if share.authentication { config += "  AuthType None\n" }
+            config += """
+              Require all granted
+              AllowMethods GET HEAD
+              ForceType \(mime)
+              Header set Cache-Control "public, no-cache"
+            </LocationMatch>
+
+            """
+            icons.append(file)
+        }
         let profile = try fileSandbox(state, credentials: credentials, identity: identity,
-                                      folders: folders, readOnly: share.readOnly, helper: helper)
+                                      folders: folders, readOnly: share.readOnly, helper: helper, icons: icons)
         return (config, profile)
     }
     private func fileSandbox(_ state: URL, credentials: URL?, identity: TLSIdentity?,
-                             folders: [URL], readOnly: Bool, helper: URL) throws -> String {
+                             folders: [URL], readOnly: Bool, helper: URL, icons: [URL]) throws -> String {
         let statePath = try physicalURL(state.path)
         let runtime = try quoted(statePath.appendingPathComponent("runtime").path)
         let config = try quoted(statePath.appendingPathComponent("httpd.conf").path)
@@ -421,7 +465,7 @@ final class DAVService {
           (literal "/dev/null") (literal "/dev/tty"))
 
         """
-        for file in [credentials, identity?.certificate, identity?.privateKey].compactMap({ $0 }) {
+        for file in [credentials, identity?.certificate, identity?.privateKey].compactMap({ $0 }) + icons {
             profile += "(allow file-read-data (literal \(try quoted(physicalURL(file.path).path))))\n"
         }
         for folder in folders {
@@ -435,6 +479,9 @@ final class DAVService {
             for folder in folders {
                 profile += "(deny file-write-create file-write-unlink (literal \(try quoted(folder.path))))\n"
             }
+        }
+        for icon in icons {
+            profile += "(deny file-write* (literal \(try quoted(icon.path))))\n"
         }
         if Bundle.main.bundleURL.pathExtension == "app" {
             let app = try quoted(physicalURL(Bundle.main.bundleURL.path).path)

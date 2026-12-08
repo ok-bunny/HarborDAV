@@ -134,7 +134,7 @@ private struct BrowserSettings: Encodable {
     let readOnly: Bool
 }
 
-private func prepare(_ share: Share, in root: URL, hosts: [String], script: URL?) throws -> (URL, URL?, TLSIdentity?) {
+private func prepare(_ share: Share, in root: URL, hosts: [String], script: URL) throws -> (URL, URL?, TLSIdentity?) {
     _ = try safeFolder(URL(fileURLWithPath: share.folder), state: root)
     for mount in share.mounts {
         _ = try safeFolder(URL(fileURLWithPath: mount.folder), state: root, allowOffline: true)
@@ -162,7 +162,6 @@ private func prepare(_ share: Share, in root: URL, hosts: [String], script: URL?
         identity = certPair(in: directory.appendingPathComponent(keyID.uuidString))
     }
 
-    guard let script else { throw HarborError("App 缺少浏览器资源。请重新构建或复制完整 App。") }
     let web = directory.appendingPathComponent("web", isDirectory: true)
     try ensureDirectory(web)
     let settings = BrowserSettings(shareID: share.id, readOnly: share.readOnly)
@@ -414,8 +413,10 @@ final class ShareStore: ObservableObject {
             let hosts = share.host == "0.0.0.0" ? interfaces.map(\.address).sorted() : [share.host]
             queue.async { [self, service] in
                 do {
-                    let (state, credentials, identity) = try prepare(share, in: self.directory, hosts: hosts, script: self.script)
-                    try service.start(share: share, stateDirectory: state, credentialsFile: credentials, identity: identity,
+                    guard let script = self.script else { throw HarborError("App 缺少浏览器资源。请重新构建或复制完整 App。") }
+                    let (state, credentials, identity) = try prepare(share, in: self.directory, hosts: hosts, script: script)
+                    try service.start(share: share, stateDirectory: state, resourceDirectory: script.deletingLastPathComponent(),
+                                      credentialsFile: credentials, identity: identity,
                                       onLog: { [weak self, weak service] line in DispatchQueue.main.async {
                         guard let self, let service, self.services[id] === service else { return }
                         self.append(line, for: id)

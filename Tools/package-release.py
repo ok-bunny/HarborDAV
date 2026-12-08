@@ -1,6 +1,7 @@
 """Archive the signed application without copying host filesystem metadata."""
 
 import argparse
+import plistlib
 import subprocess
 import zipfile
 from pathlib import Path
@@ -12,6 +13,8 @@ BUNDLE_FILES = (
     "Contents/Helpers/HarborHTTPD",
     "Contents/Resources/AppIcon.icns",
     "Contents/Resources/browser.js",
+    "Contents/Resources/harbor-mark.ico",
+    "Contents/Resources/harbor-mark.png",
     "Contents/Resources/licenses/LICENSE-httpd",
     "Contents/Resources/licenses/NOTICE-httpd",
     "Contents/Resources/licenses/LICENSE-pcre2",
@@ -32,6 +35,13 @@ def main():
         path = args.app / name
         if path.is_symlink() or not path.is_file():
             parser.error(f"Missing regular bundle file: {name}")
+    # Omitting a sealed resource makes the extracted application fail verification.
+    with (args.app / "Contents/_CodeSignature/CodeResources").open("rb") as manifest:
+        resources = plistlib.load(manifest)
+    sealed = set(resources.get("files", {})) | set(resources.get("files2", {}))
+    omitted = sorted({"Contents/" + name for name in sealed}.difference(BUNDLE_FILES))
+    if omitted:
+        parser.error("Signed files missing from the archive allowlist: " + ", ".join(omitted))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(args.output, "x") as archive:
         for name in BUNDLE_FILES:

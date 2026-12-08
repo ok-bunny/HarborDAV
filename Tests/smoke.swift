@@ -34,6 +34,7 @@ private struct Client {
         var arguments = ["-q", "--noproxy", "*", "--silent", "--show-error", "--max-time", "6",
                          "--request", method, "--dump-header", headerFile.path,
                          "--output", bodyFile.path, "--write-out", "%{http_code}"]
+        if method == "HEAD" { arguments.append("--head") }
         for header in headers { arguments += ["--header", header] }
         if let data {
             let input = directory.appendingPathComponent("input")
@@ -59,6 +60,7 @@ private final class Suite {
     let root: URL
     let extra: URL
     let state: URL
+    let resources: URL
     let store: ShareStore
     let port: Int
     let primary: UUID
@@ -70,13 +72,19 @@ private final class Suite {
         root = directory.appendingPathComponent("Primary")
         extra = directory.appendingPathComponent("附加文件夹")
         state = directory.appendingPathComponent("State")
+        resources = directory.appendingPathComponent("Test Resources")
         let other = directory.appendingPathComponent("Secondary")
-        for folder in [root, extra, other] {
+        for folder in [root, extra, other, resources] {
             try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         }
         try Data("other folder".utf8).write(to: extra.appendingPathComponent("note.txt"))
         port = try availablePort()
-        store = ShareStore(directory: state, script: browser)
+        // Write-method checks only touch disposable copies of the build assets.
+        for file in [browser.lastPathComponent, "harbor-mark.ico", "harbor-mark.png"] {
+            try fm.copyItem(at: browser.deletingLastPathComponent().appendingPathComponent(file),
+                            to: resources.appendingPathComponent(file))
+        }
+        store = ShareStore(directory: state, script: resources.appendingPathComponent(browser.lastPathComponent))
         let ids = store.add([root, other])
         guard ids.count == 2 else { throw CheckFailure(reason: store.errorMessage ?? "Cannot create shares.") }
         primary = ids[0]
@@ -139,6 +147,58 @@ private final class Suite {
         let transcript = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         probe.waitUntilExit()
         return transcript.contains("HTTP/1.1 401")
+    }
+
+    private func brandIcons(_ client: Client) throws {
+        let prefix = ".harbordav/brand-v1/mark"
+        for directory in ["", "extra/"] {
+            let html = try client.request("GET", directory, expecting: [200]).body
+            let head = html.components(separatedBy: "</head>").first ?? ""
+            for link in ["rel='icon'", "href='/\(prefix).ico'", "rel='apple-touch-icon'",
+                         "sizes='180x180'", "href='/\(prefix).png'"] {
+                try check(head.contains(link), "Missing original HTML icon link in /\(directory): \(link)")
+            }
+        }
+        for (ext, mime) in [("ico", "image/x-icon"), ("png", "image/png")] {
+            let route = prefix + "." + ext
+            let input = resources.appendingPathComponent("harbor-mark." + ext)
+            let expected = try Data(contentsOf: input)
+            let reply = try client.request("GET", route, expecting: [200])
+            try check(reply.data == expected && !expected.isEmpty, "Incorrect bytes at /" + route)
+            let headers = try client.request("HEAD", route, expecting: [200]).headers.lowercased()
+            try check(headers.contains("content-type: " + mime) &&
+                      headers.contains("content-length: " + String(expected.count)), "Incorrect icon headers")
+            try client.request("PROPFIND", route, headers: ["Depth: 0"], expecting: [403, 405])
+            try client.request("PUT", route, data: "denied", expecting: [403, 405])
+            try client.request("DELETE", route, expecting: [403, 405])
+            try client.request("COPY", "extra/note.txt", headers: ["Destination: " + client.base + route],
+                               expecting: [403, 405])
+            try check(try Data(contentsOf: input) == expected, "A reserved image was modified")
+        }
+        for closed in [".harbordav/brand-v1/", ".harbordav/brand-v1/browser.js", ".harbordav/users"] {
+            try client.request("GET", closed, expecting: [403])
+        }
+        let icon = try Data(contentsOf: resources.appendingPathComponent("harbor-mark.ico"))
+        try check(try client.request("GET", "favicon.ico", expecting: [200]).data == icon,
+                  "Traditional icon discovery failed")
+        try client.request("PROPFIND", "favicon.ico", headers: ["Depth: 0"], expecting: [404])
+        try check(!(try client.request("PROPFIND", "", headers: ["Depth: 1"], expecting: [207]).body.contains("favicon.ico")),
+                  "A synthetic icon appeared in the WebDAV collection")
+        // A file created after launch takes over the conventional browser URL.
+        try client.request("PUT", "favicon.ico", data: "share icon", expecting: [201])
+        try check(try client.request("GET", "favicon.ico", expecting: [200]).body == "share icon",
+                  "A same-name shared file was shadowed")
+        let favicon = root.appendingPathComponent("favicon.ico")
+        let saved = directory.appendingPathComponent("saved-favicon")
+        try fm.moveItem(at: favicon, to: saved)
+        try fm.createDirectory(at: favicon, withIntermediateDirectories: false)
+        try client.request("GET", "favicon.ico", expecting: [301])
+        try fm.removeItem(at: favicon)
+        try fm.createSymbolicLink(at: favicon, withDestinationURL: saved)
+        try client.request("GET", "favicon.ico", expecting: [403, 404])
+        try fm.removeItem(at: favicon)
+        try fm.moveItem(at: saved, to: favicon)
+        print("PASS  HTML icon links, exact asset routes, MIME types, read-only icons and user-owned favicon.ico")
     }
 
     private func fileOperations(_ client: Client) throws {
@@ -249,6 +309,7 @@ private final class Suite {
         let http = Client(directory: directory, base: "http://127.0.0.1:\(port)/")
         try start()
         try fileOperations(http)
+        try brandIcons(http)
         try browserVisibility(http)
 
         store.toggle(secondary)
@@ -278,6 +339,12 @@ private final class Suite {
         guard let share = store.shares.first(where: { $0.id == primary }) else { throw CheckFailure(reason: "Missing primary share.") }
         store.setPasswordDraft(newPassword, for: share)
         try start()
+        try http.request("GET", ".harbordav/brand-v1/mark.ico", expecting: [200])
+        try http.request("HEAD", ".harbordav/brand-v1/mark.png", expecting: [200])
+        try http.request("GET", "favicon.ico", expecting: [401])
+        try fm.removeItem(at: root.appendingPathComponent("favicon.ico"))
+        try http.request("HEAD", "favicon.ico", expecting: [200])
+        try http.request("PROPFIND", "favicon.ico", headers: ["Depth: 0"], expecting: [401])
         let challenge = try http.request("GET", "extra/new.txt", expecting: [401])
         try check(challenge.headers.lowercased().contains("www-authenticate: basic"), "Missing Basic challenge.")
         var authenticated = http
@@ -291,6 +358,7 @@ private final class Suite {
         try edit { $0.digestAuth = true; $0.tlsMode = .generated }
         try start()
         let https = Client(directory: directory, base: "https://127.0.0.1:\(port)/", options: ["--insecure"])
+        try https.request("GET", ".harbordav/brand-v1/mark.png", expecting: [200])
         let digest = try https.request("GET", "", expecting: [401])
         try check(digest.headers.lowercased().contains("www-authenticate: digest"), "Missing Digest challenge.")
         var secure = https
@@ -303,8 +371,18 @@ private final class Suite {
         try stop()
         print("PASS  Digest authentication and HTTPS with generated identity")
 
-        try edit { $0.authentication = false; $0.tlsMode = .off }
+        let iconMount = directory.appendingPathComponent("icon mount")
+        try fm.createDirectory(at: iconMount, withIntermediateDirectories: true)
+        try Data("mounted collection".utf8).write(to: iconMount.appendingPathComponent("note.txt"))
+        try edit {
+            $0.authentication = false
+            $0.tlsMode = .off
+            $0.mounts.append(Mount(name: "favicon.ico", folder: iconMount.path))
+        }
         try start()
+        try http.request("GET", "favicon.ico", expecting: [301])
+        try check(try http.request("GET", "favicon.ico/note.txt", expecting: [200]).body == "mounted collection",
+                  "The icon shadowed a user-defined mount")
         try http.request("GET", "extra/new.txt", expecting: [200])
         try stop()
         print("PASS  HTTPS port released for HTTP restart")

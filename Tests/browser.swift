@@ -29,7 +29,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     private var loads = 0
     private var failure: Error?
 
-    init(javaScript: Bool, width: Int = 1000, height: Int = 750) {
+    init(javaScript: Bool, width: Int = 1000, height: Int = 750, appearance: NSAppearance.Name? = nil) {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.defaultWebpagePreferences.allowsContentJavaScript = javaScript
@@ -37,6 +37,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         web = WKWebView(frame: rect, configuration: config)
         window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = web
+        if let appearance { window.appearance = NSAppearance(named: appearance) }
         super.init()
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -95,6 +96,34 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         try png.write(to: folder.appendingPathComponent(name + ".png"))
     }
 
+    func verifyBrand(scripting: Bool) async throws {
+        let validHead = try await evaluate("""
+            (() => {
+              const base = location.origin + '/.harbordav/brand-v1/';
+              const declared = (rel, file) => {
+                const links = document.head.querySelectorAll('link[rel~="' + rel + '"]');
+                return links.length === 1 && links[0].href === base + file;
+              };
+              return String(declared('icon', 'mark.ico') && declared('apple-touch-icon', 'mark.png'));
+            })()
+            """)
+        guard validHead == "true" else { throw BrowserFailure("Expected same-origin tab and touch icons in the HTML head.") }
+        guard scripting else { return }
+        try await waitUntil("decoded header mark next to the brand name") {
+            try await self.evaluate("""
+                (() => {
+                  const home = document.querySelector('.hd-brand');
+                  const img = home?.querySelector('img');
+                  const rect = img?.getBoundingClientRect();
+                  return String(img?.complete && img.naturalWidth > 0 && rect.width >= 16 && rect.height >= 16 &&
+                    img.currentSrc === location.origin + '/.harbordav/brand-v1/mark.png' &&
+                    rect.right <= home.querySelector('span').getBoundingClientRect().left &&
+                    home.textContent.trim() === 'HarborDAV');
+                })()
+                """) == "true"
+        }
+    }
+
     func expectHidden(_ show: Bool, label: String) async throws {
         try await waitUntil(label) {
             try await self.evaluate("""
@@ -129,6 +158,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         try await click("#hd-mounts a", label: "影像 归档")
         try await expectHidden(true, label: "mounted directory preference")
+        try await verifyBrand(scripting: true)
         guard try await evaluate("String([...document.querySelectorAll('table td a')].every(a => !a.href.includes('showHidden=')))") == "true" else {
             throw BrowserFailure("Visibility leaked into a file download URL.")
         }
@@ -219,8 +249,9 @@ private enum BrowserTest {
         }
         store.toggle(id)
         try await ready()
-        let page = Page(javaScript: true)
+        let page = Page(javaScript: true, appearance: .aqua)
         try await page.navigation { page.web.load(URLRequest(url: url)) }
+        try await page.verifyBrand(scripting: true)
         try await page.verifyRoot("first load", scripting: true)
         for i in 1...3 {
             try await page.navigation { page.web.reload() }
@@ -240,8 +271,9 @@ private enum BrowserTest {
         }
         try await page.navigation { page.web.reload() }
         try await page.savePreview("desktop")
-        let mobile = Page(javaScript: true, width: 390, height: 844)
+        let mobile = Page(javaScript: true, width: 390, height: 844, appearance: .darkAqua)
         try await mobile.navigation { mobile.web.load(URLRequest(url: url)) }
+        try await mobile.verifyBrand(scripting: true)
         try await mobile.verifyRoot("mobile", scripting: true)
         guard try await mobile.evaluate("String(document.documentElement.scrollWidth <= innerWidth)") == "true" else {
             throw BrowserFailure("Horizontal overflow on a phone-sized viewport.")
@@ -262,6 +294,7 @@ private enum BrowserTest {
         print("PASS initial load, repeated reloads, browser upload, in-place refresh and mounted file navigation")
         let basic = Page(javaScript: false)
         try await basic.navigation { basic.web.load(URLRequest(url: url)) }
+        try await basic.verifyBrand(scripting: false)
         try await basic.verifyRoot("without JavaScript", scripting: false)
         try await basic.click("noscript a", label: "显示隐藏文件")
         guard try await basic.evaluate("String([...document.querySelectorAll('table td a')].some(a => a.textContent.trim() === '.隐藏样本.txt'))") == "true" else {
