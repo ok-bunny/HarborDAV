@@ -104,7 +104,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
                 const links = document.head.querySelectorAll('link[rel~="' + rel + '"]');
                 return links.length === 1 && links[0].href === base + file;
               };
-              return String(declared('icon', 'mark.ico') && declared('apple-touch-icon', 'mark.png'));
+              return String(declared('icon', 'mark.ico?v=2') && declared('apple-touch-icon', 'mark.png?v=2'));
             })()
             """)
         guard validHead == "true" else { throw BrowserFailure("Expected same-origin tab and touch icons in the HTML head.") }
@@ -116,7 +116,7 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
                   const img = home?.querySelector('img');
                   const rect = img?.getBoundingClientRect();
                   return String(img?.complete && img.naturalWidth > 0 && rect.width >= 16 && rect.height >= 16 &&
-                    img.currentSrc === location.origin + '/.harbordav/brand-v1/mark.png' &&
+                    img.currentSrc === location.origin + '/.harbordav/brand-v1/mark.png?v=2' &&
                     rect.right <= home.querySelector('span').getBoundingClientRect().left &&
                     home.textContent.trim() === 'HarborDAV');
                 })()
@@ -171,6 +171,15 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func verifyRoot(_ stage: String, scripting: Bool) async throws {
+        let dark = try await evaluate("""
+            (() => {
+              const root = getComputedStyle(document.documentElement);
+              return String(root.colorScheme === 'dark' && root.backgroundColor === 'rgb(28, 40, 55)' &&
+                getComputedStyle(document.body).color === 'rgb(237, 244, 249)' &&
+                document.querySelector('meta[name="theme-color"]')?.content === '#1c2837');
+            })()
+            """)
+        guard dark == "true" else { throw BrowserFailure("\(stage): the directory lost its fixed dark theme.") }
         let links = try await evaluate("""
             Array.from(document.querySelectorAll('#hd-mounts a'), a => {
               const rect = a.getBoundingClientRect();
@@ -184,6 +193,15 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         let tools = try await evaluate("String(document.querySelectorAll('#hd-tools').length)")
         guard tools == (scripting ? "1" : "0") else { throw BrowserFailure("\(stage): toolbar count \(tools)") }
+    }
+
+    func renderedPalette() async throws -> String {
+        try await evaluate("""
+            JSON.stringify(['body', '.hd-top', '.hd-library', '.hd-drive', '#hd-tools button'].map(selector => {
+              const style = getComputedStyle(document.querySelector(selector));
+              return [style.color, style.backgroundColor, style.backgroundImage];
+            }))
+            """)
     }
 
     func click(_ selector: String, label: String) async throws {
@@ -253,6 +271,10 @@ private enum BrowserTest {
         try await page.navigation { page.web.load(URLRequest(url: url)) }
         try await page.verifyBrand(scripting: true)
         try await page.verifyRoot("first load", scripting: true)
+        guard try await page.evaluate("""
+            String(getComputedStyle(document.documentElement).getPropertyValue('--matte-grain')
+              .includes('data:image/png;base64,'))
+            """) == "true" else { throw BrowserFailure("The bundled matte texture was not loaded.") }
         for i in 1...3 {
             try await page.navigation { page.web.reload() }
             try await page.verifyRoot("reload \(i)", scripting: true)
@@ -266,7 +288,8 @@ private enum BrowserTest {
         for name in ["项目文档", "现场录音"] {
             try fm.createDirectory(at: root.appendingPathComponent(name), withIntermediateDirectories: true)
         }
-        for name in ["归档清单.csv", "工作笔记.md", "播放器连接说明.txt"] {
+        let longName = "家庭影像资料归档与备份说明_2026-12_StorageAndRecoveryNotesForTheArchive.md"
+        for name in ["归档清单.csv", "工作笔记.md", "播放器连接说明.txt", longName] {
             try Data("HarborDAV browser fixture".utf8).write(to: root.appendingPathComponent(name))
         }
         try await page.navigation { page.web.reload() }
@@ -281,7 +304,33 @@ private enum BrowserTest {
         guard try await mobile.evaluate("String([...document.querySelectorAll('td.hd-size')].some(td => /^\\d+ B$/.test(td.textContent)))") == "true" else {
             throw BrowserFailure("Byte sizes have no unit.")
         }
+        let compact = Page(javaScript: true, width: 320, height: 700, appearance: .aqua)
+        try await compact.navigation { compact.web.load(URLRequest(url: url)) }
+        try await compact.verifyRoot("compact layout", scripting: true)
+        let fits = try await compact.evaluate("""
+            (() => {
+              const link = [...document.querySelectorAll('.hd-name a')].find(a => a.textContent === '\(longName)');
+              if (!link) return 'false';
+              const row = link.closest('tr');
+              const file = link.querySelector('.hd-filename').getBoundingClientRect();
+              const size = row.querySelector('.hd-size').getBoundingClientRect();
+              const date = row.querySelector('.hd-date').getBoundingClientRect();
+              return String(document.documentElement.scrollWidth <= innerWidth && file.width > 0 &&
+                file.right <= size.left + 1 && file.bottom <= date.top + 1 &&
+                decodeURIComponent(new URL(link.href).pathname.split('/').at(-1)) === link.textContent);
+            })()
+            """)
+        guard fits == "true" else { throw BrowserFailure("Long file name or metadata overlapped on a narrow phone.") }
+        try await compact.savePreview("compact")
         try await mobile.savePreview("mobile")
+        let lightPhone = Page(javaScript: true, width: 390, height: 844, appearance: .aqua)
+        try await lightPhone.navigation { lightPhone.web.load(URLRequest(url: url)) }
+        try await lightPhone.verifyRoot("light system appearance", scripting: true)
+        let referencePalette = try await mobile.renderedPalette()
+        guard try await lightPhone.renderedPalette() == referencePalette else {
+            throw BrowserFailure("System appearance changed the colors of the shared page.")
+        }
+        try await lightPhone.savePreview("mobile-system-light")
         try await page.checkPreferences(url)
         try await page.toggleHidden(true)
         do {
@@ -292,7 +341,7 @@ private enum BrowserTest {
         try await page.expectHidden(true, label: "hidden files after upload refresh")
         try await page.verifyFile()
         print("PASS initial load, repeated reloads, browser upload, in-place refresh and mounted file navigation")
-        let basic = Page(javaScript: false)
+        let basic = Page(javaScript: false, appearance: .aqua)
         try await basic.navigation { basic.web.load(URLRequest(url: url)) }
         try await basic.verifyBrand(scripting: false)
         try await basic.verifyRoot("without JavaScript", scripting: false)

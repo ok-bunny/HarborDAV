@@ -80,7 +80,7 @@ private final class Suite {
         try Data("other folder".utf8).write(to: extra.appendingPathComponent("note.txt"))
         port = try availablePort()
         // Write-method checks only touch disposable copies of the build assets.
-        for file in [browser.lastPathComponent, "harbor-mark.ico", "harbor-mark.png"] {
+        for file in [browser.lastPathComponent, "harbor-mark.ico", "harbor-mark.png", "matte-grain.png"] {
             try fm.copyItem(at: browser.deletingLastPathComponent().appendingPathComponent(file),
                             to: resources.appendingPathComponent(file))
         }
@@ -154,8 +154,8 @@ private final class Suite {
         for directory in ["", "extra/"] {
             let html = try client.request("GET", directory, expecting: [200]).body
             let head = html.components(separatedBy: "</head>").first ?? ""
-            for link in ["rel='icon'", "href='/\(prefix).ico'", "rel='apple-touch-icon'",
-                         "sizes='180x180'", "href='/\(prefix).png'"] {
+            for link in ["rel='icon'", "href='/\(prefix).ico?v=2'", "rel='apple-touch-icon'",
+                         "sizes='180x180'", "href='/\(prefix).png?v=2'"] {
                 try check(head.contains(link), "Missing original HTML icon link in /\(directory): \(link)")
             }
         }
@@ -298,6 +298,33 @@ private final class Suite {
         print("PASS  Browser visibility, dotfiles, Finder flags, no-script links, sorting and independent DAV listing")
     }
 
+    private func portEditing() throws {
+        guard let share = store.shares.first(where: { $0.id == primary }) else {
+            throw CheckFailure(reason: "Missing share for port edit.")
+        }
+        let config = state.appendingPathComponent("shares.json")
+        let before = try Data(contentsOf: config)
+        store.setPortText("6553", for: share)
+        store.setPortText("65536", for: share)
+        store.finishPortEdit(for: primary)
+        store.toggle(primary)
+        try check(store.phase(primary) == .stopped && store.errorMessage != nil,
+                  "Starting with an invalid draft must not use the previous port.")
+        try check(try Data(contentsOf: config) == before && store.portText(for: share) == "65536",
+                  "An intermediate port was saved or the invalid draft was lost.")
+        store.errorMessage = nil
+
+        let editedPort = port == 65535 ? 65534 : port + 1
+        store.setPortText(String(editedPort), for: share)
+        store.finishPortEdit(for: primary)
+        let saved = try JSONDecoder().decode([Share].self, from: Data(contentsOf: config))
+        guard let edited = saved.first(where: { $0.id == primary }), edited.port == editedPort else {
+            throw CheckFailure(reason: "Finishing a valid edit did not persist the port.")
+        }
+        // The next start must commit this edit before creating the listener.
+        store.setPortText(String(port), for: edited)
+    }
+
     func run() throws {
         let interfaces = [NetworkInterface(name: "utun0", address: "203.0.113.7"),
                           NetworkInterface(name: "en1", address: "198.51.100.20"),
@@ -307,8 +334,10 @@ private final class Suite {
         print("PASS  LAN address selection on a Mac using a VPN")
         defer { store.shutdown() }
         let http = Client(directory: directory, base: "http://127.0.0.1:\(port)/")
+        try portEditing()
         try start()
         try fileOperations(http)
+        print("PASS  Invalid port edits stay unsaved; starting binds to the corrected port")
         try brandIcons(http)
         try browserVisibility(http)
 

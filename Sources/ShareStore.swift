@@ -132,6 +132,7 @@ private func safeFolder(_ url: URL, state: URL, allowOffline: Bool = false) thro
 private struct BrowserSettings: Encodable {
     let shareID: UUID
     let readOnly: Bool
+    let grain: Data?
 }
 
 private func prepare(_ share: Share, in root: URL, hosts: [String], script: URL) throws -> (URL, URL?, TLSIdentity?) {
@@ -164,7 +165,8 @@ private func prepare(_ share: Share, in root: URL, hosts: [String], script: URL)
 
     let web = directory.appendingPathComponent("web", isDirectory: true)
     try ensureDirectory(web)
-    let settings = BrowserSettings(shareID: share.id, readOnly: share.readOnly)
+    let grain = try? Data(contentsOf: script.deletingLastPathComponent().appendingPathComponent("matte-grain.png"))
+    let settings = BrowserSettings(shareID: share.id, readOnly: share.readOnly, grain: grain)
     var source = Data("const harborConfig = ".utf8)
     source.append(try JSONEncoder().encode(settings))
     source.append(Data(";\n".utf8))
@@ -181,6 +183,7 @@ final class ShareStore: ObservableObject {
     @Published private var phases: [UUID: SharePhase] = [:]
     @Published private var messages: [UUID: [String]] = [:]
     @Published private var passwordDrafts: [UUID: (username: String, password: String)] = [:]
+    @Published private var portDrafts: [UUID: String] = [:]
     private let directory: URL
     private let script: URL?
     private let queue = DispatchQueue(label: "local.harbordav.services", qos: .userInitiated)
@@ -321,6 +324,36 @@ final class ShareStore: ObservableObject {
         do { try replace(share) } catch { errorMessage = error.localizedDescription }
     }
 
+    func portText(for share: Share) -> String { portDrafts[share.id] ?? String(share.port) }
+
+    func setPortText(_ text: String, for share: Share) {
+        guard phase(share.id) == .stopped else { return }
+        portDrafts[share.id] = text == String(share.port) ? nil : text
+    }
+
+    static func parsedPort(_ text: String) -> Int? {
+        guard let port = Int(text), (1...65535).contains(port) else { return nil }
+        return port
+    }
+
+    private func applyingPortDraft(to share: Share) throws -> Share {
+        guard let draft = portDrafts[share.id] else { return share }
+        guard let port = Self.parsedPort(draft) else { throw HarborError("请输入 1 至 65535 之间的端口。") }
+        var current = share
+        if port != share.port {
+            current.port = port
+            try replace(current)
+        }
+        portDrafts[share.id] = nil
+        return current
+    }
+
+    func finishPortEdit(for id: UUID) {
+        guard let draft = portDrafts[id], Self.parsedPort(draft) != nil, phase(id) == .stopped,
+              let share = shares.first(where: { $0.id == id }) else { return }
+        do { _ = try applyingPortDraft(to: share) } catch { errorMessage = error.localizedDescription }
+    }
+
     func passwordDraft(for share: Share) -> String {
         guard let draft = passwordDrafts[share.id], draft.username == share.username else { return "" }
         return draft.password
@@ -365,6 +398,7 @@ final class ShareStore: ObservableObject {
         do {
             try save(shares.filter { $0.id != id })
             passwordDrafts[id] = nil
+            portDrafts[id] = nil
             if selection == id { selection = shares.first?.id }
             messages[id] = nil
             let state = directory.appendingPathComponent(id.uuidString)
@@ -392,10 +426,11 @@ final class ShareStore: ObservableObject {
                 }
             }
         case .stopped:
-            guard let current = shares.first(where: { $0.id == id }) else { return }
+            guard let existing = shares.first(where: { $0.id == id }) else { return }
             let share: Share
-            let draft = passwordDraft(for: current)
             do {
+                let current = try applyingPortDraft(to: existing)
+                let draft = passwordDraft(for: current)
                 if current.authentication && !draft.isEmpty {
                     share = try setPassword(draft, for: id)
                 } else {
@@ -404,7 +439,7 @@ final class ShareStore: ObservableObject {
             } catch {
                 let message = error.localizedDescription
                 append(message, for: id)
-                errorMessage = current.name + "：" + message
+                errorMessage = existing.name + "：" + message
                 return
             }
             phases[id] = .starting
@@ -451,6 +486,7 @@ final class ShareStore: ObservableObject {
 
     func shutdown() {
         monitor.cancel()
+        for id in Array(portDrafts.keys) { finishPortEdit(for: id) }
         passwordDrafts.removeAll()
         let active = Array(services.values)
         queue.sync { active.forEach { $0.stop() } }

@@ -6,12 +6,109 @@ import UniformTypeIdentifiers
 // Select the property-wrapper form for standalone Command Line Tools builds.
 private typealias ViewState<Value> = SwiftUI.State<Value>
 
-private let harborAccent = Color(nsColor: NSColor(name: nil) { appearance in
-    if appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua {
-        return NSColor(srgbRed: 0.32, green: 0.76, blue: 0.71, alpha: 1)
+private func srgb(_ rgb: UInt32) -> Color {
+    Color(.sRGB, red: Double((rgb >> 16) & 255) / 255,
+          green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
+}
+
+private let harborAccent = srgb(0xaccee9)
+private let harborSurface = srgb(0x223045)
+private let harborSky = srgb(0x203b47)
+private let harborMist = srgb(0x213046)
+private let harborIris = srgb(0x30394f)
+
+private struct MatteGrain: View {
+    private static let tile = Bundle.main.url(forResource: "matte-grain", withExtension: "png")
+        .flatMap { NSImage(contentsOf: $0) }
+
+    var body: some View {
+        if let tile = Self.tile {
+            Image(nsImage: tile)
+                .interpolation(.none)
+                .resizable(resizingMode: .tile)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+        }
     }
-    return NSColor(srgbRed: 0.05, green: 0.43, blue: 0.42, alpha: 1)
-})
+}
+
+private struct HarborWash: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        if reduceTransparency {
+            harborSurface
+        } else {
+            LinearGradient(colors: [harborSky, harborMist, harborIris],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+                .overlay {
+                    RadialGradient(colors: [harborMist.opacity(0.56), .clear], center: .bottomTrailing,
+                                   startRadius: 0, endRadius: 350)
+                }
+                .overlay {
+                    EllipticalGradient(stops: [
+                        .init(color: .clear, location: 0.55),
+                        .init(color: .white.opacity(0.025), location: 0.68),
+                        .init(color: .white.opacity(0.11), location: 0.72),
+                        .init(color: .white.opacity(0.035), location: 0.76),
+                        .init(color: .clear, location: 0.89)
+                    ], center: UnitPoint(x: 0.85, y: -0.58), endRadiusFraction: 1.28)
+                }
+                .overlay { MatteGrain().opacity(0.82) }
+                .clipped()
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+private struct FrostedSurface: View {
+    var radius: CGFloat = 12
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        ZStack {
+            if reduceTransparency {
+                shape.fill(harborSurface)
+            } else {
+                shape.fill(.regularMaterial)
+                shape.fill(harborSurface.opacity(0.54))
+                MatteGrain().opacity(0.75).clipShape(shape)
+            }
+            shape.strokeBorder(LinearGradient(colors: [Color.white.opacity(0.36), harborAccent.opacity(0.15)],
+                                               startPoint: .topLeading, endPoint: .bottomTrailing))
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+private struct GlassTool: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        if reduceTransparency {
+            content.background(harborSurface, in: shape)
+        } else {
+            #if compiler(>=6.2)
+            if #available(macOS 26, *) {
+                content.background {
+                    shape.fill(harborSurface.opacity(0.58))
+                        .glassEffect(.regular.interactive(), in: shape)
+                }
+            } else {
+                content.background(FrostedSurface(radius: 8))
+            }
+            #else
+            content.background(FrostedSurface(radius: 8))
+            #endif
+        }
+    }
+}
+
+private let brandImage = Bundle.main.url(forResource: "harbor-mark", withExtension: "png")
+    .flatMap { NSImage(contentsOf: $0) }
 
 private struct Panel<Content: View>: View {
     @ViewBuilder var content: () -> Content
@@ -19,13 +116,7 @@ private struct Panel<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0, content: content)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(nsColor: .controlBackgroundColor))
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
+            .background(FrostedSurface())
     }
 }
 
@@ -59,127 +150,160 @@ private struct SettingLine<Content: View>: View {
     }
 }
 
-private struct CodeView: View {
-    let address: URL
+private enum AddressQR {
+    static let context = CIContext()
+    static let cache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 16
+        return cache
+    }()
 
-    var body: some View {
-        VStack(spacing: 12) {
-            if let image = qrImage() {
-                Image(nsImage: image)
-                    .interpolation(.none)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 178, height: 178)
-                    .padding(15)
-                    .background(.white)
-                    .accessibilityLabel("共享地址二维码")
-            }
-            Text(address.absoluteString)
-                .font(.system(.caption, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .textSelection(.enabled)
-        }
-        .frame(width: 224)
-        .padding(18)
-    }
-
-    private func qrImage() -> NSImage? {
+    static func image(for address: URL) -> NSImage? {
+        let key = address.absoluteString as NSString
+        if let image = cache.object(forKey: key) { return image }
         guard let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
         filter.setValue(Data(address.absoluteString.utf8), forKey: "inputMessage")
         filter.setValue("M", forKey: "inputCorrectionLevel")
         guard let output = filter.outputImage else { return nil }
-        let image = output.transformed(by: .init(scaleX: 8, y: 8))
-        guard let pixels = CIContext().createCGImage(image, from: image.extent) else { return nil }
-        return NSImage(cgImage: pixels, size: NSSize(width: pixels.width, height: pixels.height))
+        let scaled = output.transformed(by: .init(scaleX: 8, y: 8))
+        guard let pixels = context.createCGImage(scaled, from: scaled.extent) else { return nil }
+        let result = NSImage(cgImage: pixels, size: NSSize(width: pixels.width, height: pixels.height))
+        cache.setObject(result, forKey: key)
+        return result
+    }
+}
+
+private struct CopyAddressButton: View {
+    let address: URL
+    var accessibilityTitle = "复制连接地址"
+    @ViewState private var feedback: (id: UUID, success: Bool)?
+
+    var body: some View {
+        let title = feedback.map { $0.success ? "已复制" : "复制失败" } ?? "复制地址"
+        let symbol = feedback.map { $0.success ? "checkmark" : "exclamationmark.circle" } ?? "doc.on.doc"
+        Button {
+            let board = NSPasteboard.general
+            board.clearContents()
+            feedback = (UUID(), board.setString(address.absoluteString, forType: .string))
+        } label: {
+            Label(title, systemImage: symbol)
+        }
+        .accessibilityLabel(feedback == nil ? accessibilityTitle : title)
+        .help(address.absoluteString)
+        .onChange(of: address) { _ in feedback = nil }
+        .task(id: feedback?.id) {
+            guard feedback != nil else { return }
+            do { try await Task.sleep(nanoseconds: 1_600_000_000) } catch { return }
+            feedback = nil
+        }
+    }
+}
+
+private struct CodeView: View {
+    let address: URL
+    let image: NSImage
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(nsImage: image)
+                .interpolation(.none).resizable().scaledToFit()
+                .frame(width: 176, height: 176)
+                .padding(24).background(.white)
+                .accessibilityLabel("共享地址二维码")
+            Text(verbatim: address.absoluteString)
+                .font(.system(.caption, design: .monospaced))
+                .multilineTextAlignment(.center)
+                .textSelection(.enabled)
+            ShareLink(item: address) {
+                Label("系统分享…", systemImage: "square.and.arrow.up")
+            }
+        }
+        .foregroundStyle(.primary)
+        .frame(width: 230).padding(16)
     }
 }
 
 private struct ConnectionPanel: View {
     let address: URL
-    let phase: SharePhase
     @ViewState private var showsCode = false
-    @ViewState private var lastCopy: UUID?
-    private var running: Bool { phase == .running }
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
                 Label("连接地址", systemImage: "link")
                     .font(.subheadline.weight(.semibold))
-                Spacer()
-                HStack(spacing: 5) {
-                    Circle().fill(running ? Color(red: 0.56, green: 0.96, blue: 0.72) : phaseColor(phase))
-                        .frame(width: 6, height: 6)
-                    Text(phaseName(phase)).font(.caption.weight(.semibold))
-                }
-                .padding(.vertical, 3).padding(.horizontal, 8)
-                .background((running ? Color.white : Color.secondary).opacity(0.13), in: Capsule())
-            }
-            Text(verbatim: address.absoluteString)
-                .font(.system(size: 19, weight: .semibold, design: .monospaced))
-                .foregroundStyle(running ? Color.white : Color.primary)
-                .textSelection(.enabled)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            if running {
+                Text(verbatim: address.absoluteString)
+                    .font(.system(size: 22, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.white)
+                    .textSelection(.enabled)
+                    .lineLimit(1).minimumScaleFactor(0.68)
+                    .help(address.absoluteString)
                 HStack(spacing: 7) {
-                    Button(action: copyAddress) {
-                        Label(lastCopy == nil ? "复制地址" : "已复制", systemImage: lastCopy == nil ? "doc.on.doc" : "checkmark")
-                    }
-                    .help("复制连接地址")
+                    CopyAddressButton(address: address)
+                        .buttonStyle(ConnectionButtonStyle(prominent: true))
                     Button { NSWorkspace.shared.open(address) } label: {
                         Label("浏览器打开", systemImage: "safari")
                     }
                     .help("在浏览器中打开")
-                    Spacer(minLength: 0)
-                    Button { showsCode.toggle() } label: { Image(systemName: "qrcode") }
-                        .help("显示二维码")
-                        .accessibilityLabel("显示二维码")
-                        .popover(isPresented: $showsCode) { CodeView(address: address).foregroundStyle(.primary) }
-                    ShareLink(item: address) { Image(systemName: "square.and.arrow.up") }
-                        .help("分享连接地址")
-                        .accessibilityLabel("分享连接地址")
                 }
                 .buttonStyle(ConnectionButtonStyle())
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let qr = AddressQR.image(for: address) {
+                Button { showsCode = true } label: {
+                    VStack(spacing: 4) {
+                        Image(nsImage: qr).interpolation(.none).resizable()
+                            .frame(width: 64, height: 64)
+                            .padding(12)
+                            .background(.white, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        Text("扫码与分享").font(.caption)
+                    }
+                }
+                .buttonStyle(.plain)
+                .help("放大二维码或通过系统分享连接地址").accessibilityLabel("扫码与分享")
+                .popover(isPresented: $showsCode) { CodeView(address: address, image: qr) }
+            } else {
+                ShareLink(item: address) { Label("分享链接", systemImage: "square.and.arrow.up") }
+                    .buttonStyle(ConnectionButtonStyle())
+            }
         }
-        .foregroundStyle(running ? Color.white.opacity(0.88) : Color.secondary)
-        .padding(.horizontal, 17).padding(.vertical, 14)
+        .foregroundStyle(.white.opacity(0.85))
+        .padding(.horizontal, 20).padding(.vertical, 17)
         .background {
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(running ? AnyShapeStyle(LinearGradient(colors: [
-                    Color(red: 0.06, green: 0.31, blue: 0.32),
-                    Color(red: 0.08, green: 0.39, blue: 0.38)
-                ], startPoint: .leading, endPoint: .trailing)) : AnyShapeStyle(harborAccent.opacity(0.07)))
+            let plate = RoundedRectangle(cornerRadius: 14, style: .continuous)
+            ZStack {
+                if !reduceTransparency { plate.fill(.thinMaterial) }
+                plate.fill(LinearGradient(colors: [
+                    Color(red: 0.16, green: 0.31, blue: 0.38),
+                    Color(red: 0.20, green: 0.30, blue: 0.44),
+                    Color(red: 0.27, green: 0.33, blue: 0.47)
+                ], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .opacity(reduceTransparency ? 1 : 0.93)
+                if !reduceTransparency { MatteGrain().clipShape(plate) }
+            }
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .strokeBorder(harborAccent.opacity(running ? 0.12 : 0.16))
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(LinearGradient(colors: [.white.opacity(0.42), harborAccent.opacity(0.15)],
+                                            startPoint: .topLeading, endPoint: .bottomTrailing))
                 .allowsHitTesting(false)
-        }
-    }
-
-    private func copyAddress() {
-        let token = UUID()
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(address.absoluteString, forType: .string)
-        lastCopy = token
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
-            if lastCopy == token { lastCopy = nil }
         }
     }
 }
 
 private struct ConnectionButtonStyle: ButtonStyle {
+    var prominent = false
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.callout.weight(.medium))
-            .foregroundStyle(.white)
-            .padding(.vertical, 5).padding(.horizontal, 9)
-            .frame(minWidth: 28)
-            .background(Color.white.opacity(configuration.isPressed ? 0.28 : 0.13), in: RoundedRectangle(cornerRadius: 6))
-            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.19)) }
+            .font(.callout.weight(.semibold))
+            .foregroundStyle(prominent ? Color(white: 0.12) : .white)
+            .padding(.vertical, 6).padding(.horizontal, 9)
+            .frame(minWidth: 29)
+            .background(Color.white.opacity(prominent ? 0.94 : 0.1), in: RoundedRectangle(cornerRadius: 7))
+            .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(.white.opacity(0.16)) }
+            .opacity(configuration.isPressed ? 0.72 : 1)
             .contentShape(Rectangle())
     }
 }
@@ -191,8 +315,9 @@ struct MainView: View {
 
     var body: some View {
         HSplitView {
-            sidebar
-                .frame(minWidth: 178, idealWidth: 198, maxWidth: 224)
+            if !store.shares.isEmpty {
+                sidebar.frame(minWidth: 174, idealWidth: 195, maxWidth: 218)
+            }
             Group {
                 if let share = store.shares.first(where: { $0.id == store.selection }) {
                     ShareDetail(store: store, share: share)
@@ -202,8 +327,8 @@ struct MainView: View {
                 }
             }
             .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(nsColor: .windowBackgroundColor))
         }
+        .background(HarborWash())
         .frame(minWidth: 720, minHeight: 510)
         .tint(harborAccent)
         .overlay {
@@ -248,18 +373,20 @@ struct MainView: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: "server.rack")
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 34, height: 34)
-                    .background(Color(red: 0.05, green: 0.43, blue: 0.42).gradient, in: RoundedRectangle(cornerRadius: 8))
+                if let brandImage {
+                    Image(nsImage: brandImage).resizable()
+                        .frame(width: 35, height: 35)
+                        .accessibilityHidden(true)
+                } else {
+                    Image(systemName: "externaldrive.fill").font(.title2)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("HarborDAV")
-                        .font(.system(size: 19, weight: .bold, design: .rounded))
+                        .font(.system(size: 19, weight: .bold)).tracking(-0.6)
                     let count = store.shares.filter { store.phase($0.id) == .running }.count
-                    Text(count > 0 ? "\(count) 个共享运行中" : "服务已停止")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if store.shares.count > 1 && count > 0 {
+                        Text("\(count) 个共享运行中").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
             .padding(.horizontal, 16)
@@ -273,7 +400,7 @@ struct MainView: View {
             .font(.caption.weight(.semibold))
             .foregroundStyle(.secondary)
             .padding(.horizontal, 17)
-            .padding(.bottom, 5)
+            .padding(.bottom, 8)
             ScrollViewReader { scroll in
                 ScrollView {
                     LazyVStack(spacing: 3) {
@@ -300,20 +427,18 @@ struct MainView: View {
                 .buttonStyle(.borderless)
                 .keyboardShortcut("o")
                 Spacer()
-                Button {
-                    removal = store.shares.first(where: { $0.id == store.selection })
-                } label: {
-                    Image(systemName: "minus")
+                if let selected = store.shares.first(where: { $0.id == store.selection }),
+                   store.phase(selected.id) == .stopped {
+                    Button { removal = selected } label: {
+                        Image(systemName: "minus")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("移除所选共享").accessibilityLabel("移除所选共享")
                 }
-                .buttonStyle(.borderless)
-                .disabled(store.selection.map { store.phase($0) != .stopped } ?? true)
-                .help("移除所选共享")
-                .accessibilityLabel("移除所选共享")
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 13)
+            .padding(.horizontal, 16).padding(.vertical, 13)
         }
-        .background(Color(nsColor: .underPageBackgroundColor).opacity(0.35))
+        .background(harborSurface.opacity(0.33))
     }
 
     private func sidebarRow(_ share: Share) -> some View {
@@ -325,9 +450,7 @@ struct MainView: View {
                 Image(systemName: phase == .running ? "folder.fill" : "folder")
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(selected ? harborAccent : Color.secondary)
-                    .frame(width: 29, height: 29)
-                    .background((selected ? harborAccent : Color.secondary).opacity(0.11),
-                                in: RoundedRectangle(cornerRadius: 7))
+                    .frame(width: 30, height: 32)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(share.name.isEmpty ? "未命名共享" : share.name)
                         .fontWeight(selected ? .semibold : .medium)
@@ -341,8 +464,7 @@ struct MainView: View {
                     .help(phaseName(phase))
             }
             .padding(.horizontal, 9).padding(.vertical, 8)
-            .background(selected ? harborAccent.opacity(0.13) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 8))
+            .background { if selected { FrostedSurface(radius: 10) } }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -350,9 +472,10 @@ struct MainView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
         .contextMenu {
             Button("在访达中显示") { reveal(share) }
-            Divider()
-            Button("移除共享…") { removal = share }
-                .disabled(phase != .stopped)
+            if phase == .stopped {
+                Divider()
+                Button("移除共享…") { removal = share }
+            }
         }
     }
 
@@ -370,6 +493,7 @@ struct MainView: View {
                 Button(action: chooseFolders) { Label("选择文件夹…", systemImage: "folder") }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
+                    .keyboardShortcut("o")
                     .padding(.top, 5)
             }
         }
@@ -412,28 +536,27 @@ private func reveal(_ share: Share) {
 private struct ShareDetail: View {
     @ObservedObject var store: ShareStore
     let share: Share
-    @ViewState private var portText: String
+    @FocusState private var portFocused: Bool
     @ViewState private var certificate: URL?
     @ViewState private var certificatePassword = ""
     @ViewState private var isShowingLogs = false
-    @ViewState private var showsMounts = false
     @ViewState private var showsSettings = false
-
-    init(store: ShareStore, share: Share) {
-        self.store = store
-        self.share = share
-        _portText = State(initialValue: String(share.port))
-    }
 
     private var phase: SharePhase { store.phase(share.id) }
 
-    private var portValid: Bool {
-        guard let value = Int(portText) else { return false }
-        return (1...65535).contains(value)
+    private var portText: Binding<String> {
+        Binding(get: { store.portText(for: share) }, set: { store.setPortText($0, for: share) })
     }
 
-    private var pendingCertificate: Bool {
-        share.tlsMode == .imported && certificate != nil
+    private var portValid: Bool { ShareStore.parsedPort(portText.wrappedValue) != nil }
+
+    private var requiredSetting: String? {
+        if !portValid { return "检查端口" }
+        if share.tlsMode == .imported && (certificate != nil || !share.hasImportedIdentity) { return "导入证书" }
+        if share.authentication && (share.username.isEmpty || (!share.hasPassword && password.wrappedValue.isEmpty)) {
+            return "设置登录凭据"
+        }
+        return nil
     }
 
     private var password: Binding<String> {
@@ -448,37 +571,35 @@ private struct ShareDetail: View {
                     .font(.system(size: 20, weight: .medium))
                     .foregroundStyle(harborAccent)
                     .frame(width: 38, height: 38)
-                    .background(harborAccent.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                    .background(FrostedSurface(radius: 10))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(share.name.isEmpty ? "未命名共享" : share.name)
-                        .font(.system(size: 22, weight: .semibold))
-                        .lineLimit(1)
-                    Button { reveal(share) } label: {
-                        HStack(spacing: 4) {
-                            Text("在访达中显示")
-                            Image(systemName: "arrow.up.right")
-                        }
+                        .font(.system(size: 23, weight: .bold)).tracking(-0.4)
+                        .lineLimit(1).truncationMode(.middle)
+                        .help(share.name)
+                    HStack(spacing: 5) {
+                        Circle().fill(phaseColor(phase)).frame(width: 7, height: 7)
+                        Text(phaseName(phase)).font(.caption).foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .help("在访达中显示 " + share.folder)
+                    .accessibilityElement(children: .combine)
                 }
                 Spacer(minLength: 8)
-                if phase == .starting || phase == .stopping {
+                switch phase {
+                case .starting, .stopping:
                     ProgressView().controlSize(.small)
-                }
-                Group {
-                    if phase == .running || phase == .stopping {
-                        Button { store.toggle(share.id) } label: { Label("停止共享", systemImage: "stop.fill") }
-                            .buttonStyle(.bordered)
+                case .running:
+                    Button { store.toggle(share.id) } label: { Label("停止共享", systemImage: "stop.fill") }
+                        .buttonStyle(.bordered)
+                case .stopped:
+                    if let requiredSetting, !showsSettings {
+                        Button(requiredSetting) { showsSettings = true }
+                            .buttonStyle(.borderedProminent)
                     } else {
                         Button { store.toggle(share.id) } label: { Label("启动共享", systemImage: "play.fill") }
                             .buttonStyle(.borderedProminent)
+                            .disabled(requiredSetting != nil)
                     }
                 }
-                .controlSize(.regular)
-                .disabled(phase == .starting || phase == .stopping || (phase == .stopped && (!portValid || pendingCertificate)))
             }
             .padding(.horizontal, 20).padding(.top, 17).padding(.bottom, 14)
             HStack {
@@ -490,10 +611,16 @@ private struct ShareDetail: View {
                 .labelsHidden()
                 .frame(width: 145, alignment: .leading)
                 Spacer()
-                Button { isShowingLogs = true } label: {
-                    Label("活动日志", systemImage: "list.bullet.rectangle")
+                if !store.logs(share.id).isEmpty {
+                    Button { isShowingLogs = true } label: {
+                        Label("活动日志", systemImage: "list.bullet.rectangle")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(harborAccent)
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .modifier(GlassTool())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.borderless)
             }
             .padding(.horizontal, 20).padding(.bottom, 12)
             Divider()
@@ -502,41 +629,27 @@ private struct ShareDetail: View {
                     if showsSettings { settings } else { overview }
                 }
                 .padding(19)
-                .frame(maxWidth: 850)
+                .frame(maxWidth: 900)
                 .frame(maxWidth: .infinity)
             }
-            .background(Color(nsColor: .underPageBackgroundColor).opacity(0.22))
         }
         .sheet(isPresented: $isShowingLogs) { logSheet }
     }
 
     @ViewBuilder private var overview: some View {
-        ConnectionPanel(address: store.address(share), phase: phase)
-        HStack(spacing: 10) {
-            overviewMetric("访问权限", value: share.readOnly ? "只读访问" : "允许读写",
-                           icon: share.readOnly ? "eye" : "pencil")
-            overviewMetric("身份验证", value: share.authentication ? (share.digestAuth ? "Digest 登录" : "Basic 登录") : "无需登录",
-                           icon: share.authentication ? "lock" : "lock.open")
+        if phase == .running {
+            ConnectionPanel(address: store.address(share))
         }
-        directoryOptions
-        let recent = store.logs(share.id).suffix(3)
-        if !recent.isEmpty {
-            VStack(alignment: .leading, spacing: 7) {
-                sectionTitle("最近活动")
-                Panel {
-                    ForEach(Array(recent.enumerated()), id: \.offset) { entry in
-                        if entry.offset > 0 { Divider().padding(.leading, 14) }
-                        Text(verbatim: entry.element)
-                            .font(.system(.caption, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .textSelection(.enabled)
-                            .padding(.horizontal, 14).padding(.vertical, 8)
-                    }
-                }
+        Panel {
+            HStack(spacing: 0) {
+                overviewMetric("访问权限", value: share.readOnly ? "只读访问" : "允许读写",
+                               icon: share.readOnly ? "eye" : "pencil")
+                Divider().frame(height: 28)
+                overviewMetric("身份验证", value: share.authentication ? (share.digestAuth ? "Digest 登录" : "Basic 登录") : "无需登录",
+                               icon: share.authentication ? "lock" : "lock.open")
             }
         }
+        directoryPanel(editable: false)
     }
 
     private func overviewMetric(_ title: String, value: String, icon: String) -> some View {
@@ -544,19 +657,18 @@ private struct ShareDetail: View {
             Image(systemName: icon)
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(harborAccent)
-                .frame(width: 28)
+                .frame(width: 32, height: 32)
+                .background(harborAccent.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.caption).foregroundStyle(.secondary)
                 Text(value).font(.system(size: 13, weight: .semibold))
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.1)) }
+        .padding(.horizontal, 14).padding(.vertical, 12)
     }
 
-    private var directoryOptions: some View {
+    private func directoryPanel(editable: Bool) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             sectionTitle("共享目录")
             Panel {
@@ -568,9 +680,14 @@ private struct ShareDetail: View {
                         .truncationMode(.middle)
                         .textSelection(.enabled)
                         .help(share.folder)
+                    Button { reveal(share) } label: { Image(systemName: "arrow.up.forward.square") }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("在访达中显示主目录").help("在访达中显示主目录")
                 }
-                Divider()
-                mountOptions
+                if editable || !share.mounts.isEmpty {
+                    Divider()
+                    mountOptions(editable: editable)
+                }
             }
         }
     }
@@ -611,12 +728,13 @@ private struct ShareDetail: View {
                 }
                 Divider()
                 SettingLine("端口", detail: portValid ? nil : "可用范围为 1–65535。") {
-                    TextField("端口", text: $portText)
+                    TextField("端口", text: portText)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 88)
-                        .onChange(of: portText) { newValue in
-                            if portValid, let value = Int(newValue) { field(\.port).wrappedValue = value }
-                        }
+                        .focused($portFocused)
+                        .onSubmit { store.finishPortEdit(for: share.id) }
+                        .onChange(of: portFocused) { if !$0 { store.finishPortEdit(for: share.id) } }
+                        .onDisappear { store.finishPortEdit(for: share.id) }
                 }
                 Divider()
                 SettingLine("HTTPS 证书") {
@@ -690,66 +808,62 @@ private struct ShareDetail: View {
             .disabled(phase != .stopped)
         }
 
-        directoryOptions
+        directoryPanel(editable: phase == .stopped)
     }
 
-    private var mountOptions: some View {
-        DisclosureGroup(isExpanded: $showsMounts) {
-            VStack(alignment: .leading, spacing: 9) {
-                Text("附加目录使用同一端口和访问权限。填写的名称会成为连接地址中的路径。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                ForEach(share.mounts) { mount in
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
+    private func mountOptions(editable: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(share.mounts.isEmpty ? "附加目录" : "附加目录（\(share.mounts.count)）")
+                .accessibilityAddTraits(.isHeader)
+            if editable {
+                Text("名称会成为连接地址中的路径。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(share.mounts) { mount in
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        if editable {
                             Text("/").font(.body.monospaced())
                             TextField("地址中的名称", text: Binding(
                                 get: { store.shares.first(where: { $0.id == share.id })?.mounts.first(where: { $0.id == mount.id })?.name ?? mount.name },
-                                set: { newName in
+                                set: { name in
                                     editMounts { mounts in
                                         if let index = mounts.firstIndex(where: { $0.id == mount.id }) {
-                                            mounts[index].name = newName
+                                            mounts[index].name = name
                                         }
                                     }
                                 }
                             ))
                             .textFieldStyle(.roundedBorder)
-                            .disabled(phase != .stopped)
-                            if phase == .running {
-                                let url = store.address(share).appendingPathComponent(mount.name, isDirectory: true)
-                                Button {
-                                    NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.setString(url.absoluteString, forType: .string)
-                                } label: { Image(systemName: "doc.on.doc") }
-                                .help("复制附加目录地址")
-                                .accessibilityLabel("复制附加目录地址")
-                            }
                             Button {
                                 editMounts { $0.removeAll { $0.id == mount.id } }
                             } label: { Image(systemName: "minus.circle") }
                             .buttonStyle(.borderless)
-                            .disabled(phase != .stopped)
-                            .help("移除附加目录")
-                            .accessibilityLabel("移除附加目录")
+                            .help("移除附加目录").accessibilityLabel("移除附加目录")
+                        } else {
+                            Text(verbatim: "/" + mount.name + "/")
+                                .font(.callout.monospaced()).lineLimit(1).truncationMode(.middle)
+                            Spacer()
+                            if phase == .running {
+                                let url = store.address(share).appendingPathComponent(mount.name, isDirectory: true)
+                                CopyAddressButton(address: url, accessibilityTitle: "复制「" + mount.name + "」的地址")
+                                    .labelStyle(.iconOnly)
+                                    .buttonStyle(.borderless)
+                            }
                         }
-                        Text(mount.folder)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .help(mount.folder)
                     }
+                    Text(mount.folder)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                        .textSelection(.enabled).help(mount.folder)
                 }
-                Button(action: chooseMounts) { Label("添加附加目录…", systemImage: "plus") }
-                    .disabled(phase != .stopped)
             }
-            .padding(.vertical, 6)
-        } label: {
-            Text(share.mounts.isEmpty ? "附加目录" : "附加目录（\(share.mounts.count)）")
+            if editable {
+                Button(action: chooseMounts) { Label("添加附加目录…", systemImage: "plus") }
+            }
         }
-        .padding(.horizontal, 15)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 15).padding(.vertical, 10)
     }
 
     private func editMounts(_ edit: (inout [Mount]) -> Void) {
