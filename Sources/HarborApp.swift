@@ -189,6 +189,7 @@ enum HarborApp {
     static func main() {
         umask(0o077)
         let app = NSApplication.shared
+        app.appearance = NSAppearance(named: .darkAqua)
         app.setActivationPolicy(.accessory)
         let delegate = HarborDelegate()
         app.delegate = delegate

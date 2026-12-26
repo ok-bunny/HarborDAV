@@ -317,8 +317,12 @@ final class DAVService {
 
             """
         }
-        var head = "<link rel='icon' type='image/x-icon' href='\(Self.markPath).ico'>" +
-                   "<link rel='apple-touch-icon' sizes='180x180' href='\(Self.markPath).png'>"
+        // Set the directory's canvas before first paint, including when JavaScript is disabled.
+        let canvas = "#1c2837"
+        var head = "<meta name='color-scheme' content='dark'><meta name='theme-color' content='\(canvas)'>" +
+                   "<style>:root{color-scheme:dark;--canvas:\(canvas);--ink:#edf4f9;background-color:var(--canvas);color:var(--ink)}</style>" +
+                   "<link rel='icon' type='image/x-icon' href='\(Self.markPath).ico?v=2'>" +
+                   "<link rel='apple-touch-icon' sizes='180x180' href='\(Self.markPath).png?v=2'>"
         let script = state.appendingPathComponent("web/index.js")
         if FileManager.default.fileExists(atPath: script.path) {
             let encoded = try Data(contentsOf: script).base64EncodedString()
