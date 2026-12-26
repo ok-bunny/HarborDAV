@@ -229,28 +229,21 @@
     .hd-bar { display:flex; align-items:center; gap:22px; min-height:62px }
     .hd-brand { display:inline-flex; align-items:center; flex:none; gap:10px; font-size:19px; font-weight:720; letter-spacing:-.045em }
     .hd-logo { display:block; flex:none; object-fit:contain }
-    .hd-crumb { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; min-width:0; border-left:1px solid var(--line); padding-left:20px; font-size:13px; color:var(--muted); overflow-wrap:anywhere }
-    .hd-crumb a:hover,.hd-brand:hover { color:var(--ink); text-decoration:underline; text-underline-offset:3px }
-    .hd-crumb span { opacity:.66 }
+    .hd-crumb {
+      display:flex; align-items:center; flex-wrap:wrap; column-gap:10px;
+      margin:5px 0 -5px; font-size:14px; line-height:1.4; font-weight:500; color:var(--muted);
+    }
+    .hd-crumb-part { display:flex; align-items:center; min-width:0; gap:10px; max-width:100% }
+    .hd-crumb a { padding:6px 0; border-radius:3px; overflow-wrap:anywhere }
+    .hd-crumb a:hover,.hd-crumb a:focus-visible,.hd-brand:hover { color:var(--ink); text-decoration:underline; text-underline-offset:3px }
+    .hd-crumb span { flex:none; opacity:.65 }
     .hd-permission { display:inline-flex; flex:none; align-items:center; gap:7px; margin-left:auto; padding:4px 10px; border-radius:99px; border:1px solid var(--line); color:var(--muted); font-size:12px; font-weight:550 }
     .hd-permission::before { content:''; width:6px; height:6px; border:1.3px solid currentColor; border-radius:50% }
     .hd-write { color:var(--good); background:var(--good-wash); border-color:transparent }
     .hd-write::before { background:currentColor }
     main { padding-block:clamp(28px,4.5vw,55px) 64px }
     .hd-title { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:14px 20px; margin-bottom:clamp(20px,2.6vw,34px) }
-    .hd-location { display:flex; align-items:center; min-width:0; max-width:100%; gap:12px }
-    .hd-parent {
-      display:grid; place-items:center; flex:none; width:44px; height:44px;
-      border-radius:50%; color:var(--ink); background:var(--glass);
-      border:1px solid var(--rim); box-shadow:inset 0 1px 0 rgb(255 255 255 / .07),0 3px 9px rgb(8 20 36 / .12);
-      -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px);
-    }
-    .hd-parent::before {
-      content:''; width:11px; height:11px; border-left:2px solid currentColor;
-      border-bottom:2px solid currentColor; transform:translateX(2px) rotate(45deg);
-    }
-    .hd-parent:hover,.hd-parent:focus-visible { background:var(--hover); border-color:var(--track) }
-    .hd-parent:active { background:var(--faint) }
+    .hd-location { min-width:0; max-width:100% }
     h1,h2,p { margin:0 }
     h1 { min-width:0; max-width:100%; font-size:clamp(30px,3.2vw,43px); font-weight:720; line-height:1.16; letter-spacing:-.045em; overflow-wrap:anywhere }
     h2 { font-size:16px; line-height:1.4; font-weight:650; letter-spacing:-.02em }
@@ -343,7 +336,7 @@
     }
     @media(max-width:600px) {
       .hd-bar { flex-wrap:wrap; gap:0 12px; padding-block:10px; min-height:52px }
-      .hd-crumb { order:3; flex-basis:100%; border:0; padding:6px 0 0; font-size:12px }
+      .hd-crumb a { padding-block:8px }
       main { padding-top:23px }
       .hd-title { align-items:flex-start; flex-direction:column; gap:15px; margin-bottom:18px }
       #hd-tools { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); width:100%; gap:5px }
@@ -356,7 +349,7 @@
       .hd-drive { width:26px; height:27px; border-radius:6px }
       .hd-list-head { padding:11px 12px }
       .hd-list-details { flex-direction:column; align-items:flex-start; gap:1px }
-      .hd-location { width:100%; gap:10px }
+      .hd-location { width:100% }
       .hd-list-head h2 { font-size:15px }
       .hd-count { font-size:11px }
       table,tbody,thead { display:block }
@@ -380,7 +373,7 @@
     }
     @media(prefers-reduced-transparency:reduce) {
       body::before { display:none }
-      .hd-top,.hd-parent,.hd-workspace.hd-with-mounts,.hd-library,#hd-transfer,#hd-mounts li,#hd-tools button:not(:first-child) {
+      .hd-top,.hd-workspace.hd-with-mounts,.hd-library,#hd-transfer,#hd-mounts li,#hd-tools button:not(:first-child) {
         background:var(--paper); -webkit-backdrop-filter:none; backdrop-filter:none;
       }
       #hd-mounts { background:var(--faint) }
@@ -432,30 +425,29 @@
     header.append(bar);
 
     const main = element("main", undefined, "hd-width");
+    const titleRow = element("div", undefined, "hd-title");
+    const locationRow = element("div", undefined, "hd-location");
+    locationRow.append(heading);
     if (parts.length) {
       const crumbs = element("nav", undefined, "hd-crumb");
       crumbs.setAttribute("aria-label", "上级目录");
       let path = "/";
       for (let i = 0; i < parts.length; i++) {
+        const segment = element("div", undefined, "hd-crumb-part");
         const link = element("a", i === 0 ? "共享文件" : decode(parts[i - 1]));
         link.href = path;
+        if (i === parts.length - 1) {
+          link.rel = "up";
+          link.title = "返回上一级 · " + link.textContent;
+        }
         const separator = element("span", "/");
         separator.setAttribute("aria-hidden", "true");
-        crumbs.append(link, separator);
+        segment.append(link, separator);
+        crumbs.append(segment);
         path += parts[i] + "/";
       }
-      home.after(crumbs);
+      locationRow.append(crumbs);
     }
-    const titleRow = element("div", undefined, "hd-title");
-    const locationRow = element("div", undefined, "hd-location");
-    if (parts.length) {
-      const parent = element("a", undefined, "hd-parent");
-      parent.href = directoryURL("../", showHidden).href;
-      parent.setAttribute("aria-label", "返回上一级");
-      parent.title = "返回上一级 · " + (parts.length > 1 ? decode(parts.at(-2)) : "共享文件");
-      locationRow.append(parent);
-    }
-    locationRow.append(heading);
     titleRow.append(locationRow);
     const status = element("p");
     status.id = "hd-status";
@@ -579,7 +571,7 @@
     function updateLinks() {
       main.dataset.showHidden = showHidden ? "1" : "0";
       toggle.checked = showHidden;
-      for (const link of document.querySelectorAll(".hd-brand, .hd-crumb a, .hd-parent, #hd-mounts a")) {
+      for (const link of document.querySelectorAll(".hd-brand, .hd-crumb a, #hd-mounts a")) {
         link.href = directoryURL(link.href, showHidden).href;
       }
     }
