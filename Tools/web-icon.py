@@ -1,9 +1,10 @@
-"""Regenerate the website icons with: python3 Tools/web-icon.py
+"""Regenerate the web icons and matte grain tile with: python3 Tools/web-icon.py
 Regenerate the desktop icon on macOS: python3 Tools/web-icon.py --desktop
 """
 
 import argparse
 import math
+import random
 from pathlib import Path
 import struct
 import subprocess
@@ -11,44 +12,64 @@ import tempfile
 import zlib
 
 
+# Each surface has a diagonal gradient. Index zero is transparent.
+SURFACES = [
+    ((0, 0, 0), (0, 0, 0)),
+    ((121, 131, 164), (66, 86, 113)),   # rim
+    ((47, 50, 86), (23, 36, 55)),      # indigo case
+    ((26, 30, 54), (16, 28, 46)),       # bay shadows
+    ((110, 215, 201), (148, 191, 228)),   # upper drive
+    ((160, 150, 218), (197, 173, 214)),  # lower drive
+    ((42, 51, 83), (31, 45, 68)),       # recessed details
+]
+
+
 def shapes(rim):
     """The shared 16-unit mark, painted back to front as rounded rectangles."""
-    yield (0, 0, 16, 16, 3.7, 147)
-    yield (rim, rim, 16 - rim, 16 - rim, 3.7 - rim, 36)
-    for top, face in [(4, 248), (9, 216)]:
-        yield (2.75, top, 13.25, top + 3, 0.95, face)
-        yield (4.65 - 0.62, top + 1.5 - 0.62, 4.65 + 0.62, top + 1.5 + 0.62, 0.62, 36)
-        yield (9, top + 1, 12, top + 2, 0.5, 36)
+    yield (0, 0, 16, 16, 3.7, 1)
+    yield (rim, rim, 16 - rim, 16 - rim, 3.7 - rim, 2)
+    for top, face in [(3.85, 4), (8.75, 5)]:
+        yield (2.55, top + 0.28, 13.45, top + 3.65, 1.05, 3)
+        yield (2.55, top, 13.45, top + 3.35, 1.05, face)
+        yield (4.0, top + 0.96, 5.4, top + 2.36, 0.7, 6)
+        yield (9, top + 1.13, 12.08, top + 2.20, 0.535, 6)
 
 
 def render(size):
-    # Draw horizontal spans at 4x resolution, then average coverage and tones.
-    # Zero denotes transparent samples. All opaque tones in the mark are nonzero.
+    # Supersample the geometry, averaging only covered samples at the outer edge.
     samples = 4
     width = size * samples
     step = 16 / width
-    geometry = list(shapes(max(0.35, min(0.7, 16 / size))))
+    geometry = list(shapes(max(0.21, min(0.52, 10 / size))))
+    ramps = []
+    for low, high in SURFACES:
+        ramps.append([tuple(round(a + (b - a) * t / 255) for a, b in zip(low, high))
+                      for t in range(256)])
     rows = []
     for row in range(size):
         lines = []
         for subrow in range(samples):
             y = (row * samples + subrow + 0.5) * step
             line = bytearray(width)
-            for left, top, right, bottom, radius, tone in geometry:
+            for left, top, right, bottom, radius, surface in geometry:
                 if not top <= y <= bottom:
                     continue
                 dy = max(top + radius - y, y - bottom + radius, 0)
                 inset = radius - math.sqrt(max(0, radius * radius - dy * dy))
                 first = math.ceil((left + inset) / step - 0.5)
                 stop = math.floor((right - inset) / step - 0.5) + 1
-                line[first:stop] = bytes([tone]) * (stop - first)
+                line[first:stop] = bytes([surface]) * (stop - first)
             lines.extend(line[i::samples] for i in range(samples))
         pixels = bytearray()
-        for tones in zip(*lines):
-            count = len(tones) - tones.count(0)
-            grey = round(sum(tones) / count) if count else 0
-            alpha = round(255 * count / len(tones))
-            pixels.extend((grey, grey, grey, alpha))
+        for col, surfaces in enumerate(zip(*lines)):
+            shade = max(0, min(255, round(255 * ((0.81 * col + 0.19 * row + 0.5) / size - 0.12) / 0.76)))
+            first = surfaces[0]
+            if surfaces.count(first) == len(surfaces):
+                pixels.extend((*ramps[first][shade], 255 if first else 0))
+            else:
+                colors = [ramps[s][shade] for s in surfaces if s]
+                pixels.extend(round(sum(channel) / len(colors)) for channel in zip(*colors))
+                pixels.append(round(255 * len(colors) / len(surfaces)))
         rows.append(bytes(pixels))
     return rows
 
@@ -64,8 +85,22 @@ def png(rows):
             + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
 
+def matte_grain(size=64):
+    """A seamless, low-opacity neutral grain for both interface backgrounds."""
+    rng = random.Random(314159)
+    rows = []
+    for _ in range(size):
+        row = bytearray()
+        for _ in range(size):
+            tone = rng.choice((34, 247))
+            alpha = rng.choice((0, 1, 2, 3, 4, 6, 8))
+            row.extend((tone, tone, tone, alpha))
+        rows.append(bytes(row))
+    return png(rows)
+
+
 def dib(rows):
-    # ICO bitmaps use bottom-up BGRA rows (RGB channels here are identical),
+    # ICO bitmaps use bottom-up BGRA rows,
     # followed by a one-bit transparency mask padded to a multiple of 32 bits.
     size = len(rows)
     header = struct.pack("<IiiHHIIiiII", 40, size, size * 2, 1, 32, 0, size * size * 4, 0, 0, 0, 0)
@@ -76,7 +111,12 @@ def dib(rows):
             if alpha == 0:
                 bits[col // 8] |= 0x80 >> (col % 8)
         mask.extend(bits)
-    return header + b"".join(reversed(rows)) + mask
+    bitmap = bytearray()
+    for row in reversed(rows):
+        bgra = bytearray(row)
+        bgra[0::4], bgra[2::4] = row[2::4], row[0::4]
+        bitmap.extend(bgra)
+    return header + bitmap + mask
 
 
 def desktop_iconset(directory):
@@ -130,6 +170,7 @@ def main():
         payload.extend(data)
     (resources / "harbor-mark.ico").write_bytes(directory + payload)
     (resources / "harbor-mark.png").write_bytes(png(render(180)))
+    (resources / "matte-grain.png").write_bytes(matte_grain())
 
 
 if __name__ == "__main__":

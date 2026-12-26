@@ -13,6 +13,7 @@ BUNDLE_FILES = (
     "Contents/Helpers/HarborHTTPD",
     "Contents/Resources/AppIcon.icns",
     "Contents/Resources/browser.js",
+    "Contents/Resources/matte-grain.png",
     "Contents/Resources/harbor-mark.ico",
     "Contents/Resources/harbor-mark.png",
     "Contents/Resources/licenses/LICENSE-httpd",
