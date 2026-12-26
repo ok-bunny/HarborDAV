@@ -12,7 +12,7 @@ arch=$(uname -m)
 xcrun swiftc -O -swift-version 5 -target "$arch-apple-macos13.0" -module-cache-path "$scratch/modules" Sources/*.swift -o "$scratch/HarborDAV"
 cp Info.plist "$app/Contents/"
 cp "$scratch/HarborDAV" "$app/Contents/MacOS/"
-cp Resources/AppIcon.icns Resources/browser.js Resources/harbor-mark.ico Resources/harbor-mark.png "$app/Contents/Resources/"
+cp Resources/AppIcon.icns Resources/browser.js Resources/harbor-mark.ico Resources/harbor-mark.png Resources/matte-grain.png "$app/Contents/Resources/"
 mkdir -p "$app/Contents/Resources/licenses"
 cp Vendor/LICENSE-* Vendor/NOTICE-* "$app/Contents/Resources/licenses/"
 codesign --force --sign - --identifier local.harbordav.Server "$app"
