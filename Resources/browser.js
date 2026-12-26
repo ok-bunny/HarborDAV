@@ -29,6 +29,14 @@
     url.search = fields.join(";");
     return url;
   }
+  // Keep the user's sort order on directory links, even for a direct deep link.
+  const sortFields = window.location.search.slice(1).split(/[;&]/)
+    .filter(field => /^(C=[NMSD]|O=[AD])$/.test(field));
+  function directoryURL(input, show) {
+    const url = new URL(input, directory);
+    url.search = sortFields.join(";");
+    return listingURL(url, show);
+  }
   const flag = /(?:^|[?;&])showHidden=([^;&]*)/.exec(window.location.search);
   const servedChoice = flag?.[1] === "1";
   const returning = performance.getEntriesByType("navigation")[0]?.type === "back_forward";
@@ -230,6 +238,19 @@
     .hd-write::before { background:currentColor }
     main { padding-block:clamp(28px,4.5vw,55px) 64px }
     .hd-title { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:14px 20px; margin-bottom:clamp(20px,2.6vw,34px) }
+    .hd-location { display:flex; align-items:center; min-width:0; max-width:100%; gap:12px }
+    .hd-parent {
+      display:grid; place-items:center; flex:none; width:44px; height:44px;
+      border-radius:50%; color:var(--ink); background:var(--glass);
+      border:1px solid var(--rim); box-shadow:inset 0 1px 0 rgb(255 255 255 / .07),0 3px 9px rgb(8 20 36 / .12);
+      -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px);
+    }
+    .hd-parent::before {
+      content:''; width:11px; height:11px; border-left:2px solid currentColor;
+      border-bottom:2px solid currentColor; transform:translateX(2px) rotate(45deg);
+    }
+    .hd-parent:hover,.hd-parent:focus-visible { background:var(--hover); border-color:var(--track) }
+    .hd-parent:active { background:var(--faint) }
     h1,h2,p { margin:0 }
     h1 { min-width:0; max-width:100%; font-size:clamp(30px,3.2vw,43px); font-weight:720; line-height:1.16; letter-spacing:-.045em; overflow-wrap:anywhere }
     h2 { font-size:16px; line-height:1.4; font-weight:650; letter-spacing:-.02em }
@@ -335,6 +356,7 @@
       .hd-drive { width:26px; height:27px; border-radius:6px }
       .hd-list-head { padding:11px 12px }
       .hd-list-details { flex-direction:column; align-items:flex-start; gap:1px }
+      .hd-location { width:100%; gap:10px }
       .hd-list-head h2 { font-size:15px }
       .hd-count { font-size:11px }
       table,tbody,thead { display:block }
@@ -358,7 +380,7 @@
     }
     @media(prefers-reduced-transparency:reduce) {
       body::before { display:none }
-      .hd-top,.hd-workspace.hd-with-mounts,.hd-library,#hd-transfer,#hd-mounts li,#hd-tools button:not(:first-child) {
+      .hd-top,.hd-parent,.hd-workspace.hd-with-mounts,.hd-library,#hd-transfer,#hd-mounts li,#hd-tools button:not(:first-child) {
         background:var(--paper); -webkit-backdrop-filter:none; backdrop-filter:none;
       }
       #hd-mounts { background:var(--faint) }
@@ -425,7 +447,16 @@
       home.after(crumbs);
     }
     const titleRow = element("div", undefined, "hd-title");
-    titleRow.append(heading);
+    const locationRow = element("div", undefined, "hd-location");
+    if (parts.length) {
+      const parent = element("a", undefined, "hd-parent");
+      parent.href = directoryURL("../", showHidden).href;
+      parent.setAttribute("aria-label", "返回上一级");
+      parent.title = "返回上一级 · " + (parts.length > 1 ? decode(parts.at(-2)) : "共享文件");
+      locationRow.append(parent);
+    }
+    locationRow.append(heading);
+    titleRow.append(locationRow);
     const status = element("p");
     status.id = "hd-status";
     status.setAttribute("role", "status");
@@ -504,8 +535,11 @@
       for (const row of rows) {
         const nameCell = row.cells[columns.indexOf("Name")];
         const link = nameCell?.querySelector("a");
-        if (row !== headerRow && (!link || link.getAttribute("href") === "../" ||
-            (parts.length && link.textContent.trim() === "Parent Directory" && new URL(link.getAttribute("href"), directory).pathname === new URL("../", directory).pathname))) {
+        // Autoindex uses an absolute path for its parent row and relative names for real entries.
+        // Comparing encoded paths directly fails when percent escapes differ in case.
+        const href = link?.getAttribute("href");
+        const parentRow = href === "../" || (href?.startsWith("/") && link.textContent.trim() === "Parent Directory");
+        if (row !== headerRow && (!link || parentRow)) {
           row.remove();
           continue;
         }
@@ -518,7 +552,7 @@
         const folder = new URL(link.getAttribute("href"), directory).pathname.endsWith("/");
         if (folder) {
           folders++;
-          link.href = listingURL(link.getAttribute("href"), show).href;
+          link.href = directoryURL(link.getAttribute("href"), show).href;
         } else files++;
         const icon = element("span", undefined, "hd-file-icon");
         icon.setAttribute("aria-hidden", "true");
@@ -545,8 +579,8 @@
     function updateLinks() {
       main.dataset.showHidden = showHidden ? "1" : "0";
       toggle.checked = showHidden;
-      for (const link of document.querySelectorAll(".hd-brand, .hd-crumb a, #hd-mounts a")) {
-        link.href = listingURL(link.href, showHidden).href;
+      for (const link of document.querySelectorAll(".hd-brand, .hd-crumb a, .hd-parent, #hd-mounts a")) {
+        link.href = directoryURL(link.href, showHidden).href;
       }
     }
     decorate(table, showHidden);
