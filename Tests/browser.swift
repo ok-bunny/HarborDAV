@@ -171,6 +171,9 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func verifyRoot(_ stage: String, scripting: Bool) async throws {
+        guard try await evaluate("String(!document.querySelector('.hd-crumb, a[rel=up]'))") == "true" else {
+            throw BrowserFailure("\(stage): the root has an invalid parent link.")
+        }
         let dark = try await evaluate("""
             (() => {
               const root = getComputedStyle(document.documentElement);
@@ -229,6 +232,43 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
+    func checkParentNavigation(_ root: URL) async throws {
+        let nested = root.appendingPathComponent("项目文档", isDirectory: true)
+            .appendingPathComponent("年报 #1 +%", isDirectory: true)
+        let deepLink = URL(string: "?C=M;O=D;showHidden=1", relativeTo: nested)!.absoluteURL
+        try await navigation { web.load(URLRequest(url: deepLink)) }
+        guard try await evaluate("""
+            (() => {
+              const title = document.querySelector('h1').getBoundingClientRect();
+              const crumbs = document.querySelector('.hd-location h1 + .hd-crumb');
+              const links = Array.from(crumbs?.querySelectorAll('a') ?? []);
+              const path = crumbs?.getBoundingClientRect();
+              return String(!document.querySelector('.hd-parent, .hd-top .hd-crumb') &&
+                path?.top >= title.bottom && Math.abs(path.left - title.left) < 1 &&
+                links.map(a => a.textContent).join('/') === '共享文件/项目文档' &&
+                links[1].rel === 'up' && links[1].getBoundingClientRect().height >= 32 &&
+                !document.querySelector('.hd-empty').hidden && document.documentElement.scrollWidth <= innerWidth);
+            })()
+            """) == "true" else { throw BrowserFailure("The path below the title is missing or clipped.") }
+        try await savePreview("parent-link")
+        try await click(".hd-crumb a[rel=up]", label: "项目文档")
+        try await savePreview("parent-with-files")
+        guard try await evaluate("""
+            String(decodeURIComponent(location.pathname) === '/项目文档/' &&
+                   location.search.includes('C=M') && location.search.includes('O=D') &&
+                   document.querySelector('#hd-show-hidden').checked)
+            """) == "true" else { throw BrowserFailure("Parent link lost its directory, sort order, or hidden preference.") }
+        try await click(".hd-crumb a[rel=up]", label: "共享文件")
+        try await verifyRoot("returned from nested folder", scripting: true)
+        try await navigation { web.load(URLRequest(url: deepLink)) }
+        try await click(".hd-crumb a", label: "共享文件")
+        try await verifyRoot("jumped directly to the root", scripting: true)
+        try await click("#hd-mounts a", label: "影像 归档")
+        try await toggleHidden(false)
+        try await click(".hd-crumb a[rel=up]", label: "共享文件")
+        try await verifyRoot("returned from mount", scripting: true)
+        try await expectHidden(false, label: "returned with hidden items switched off")
+    }
 
 }
 
@@ -288,6 +328,8 @@ private enum BrowserTest {
         for name in ["项目文档", "现场录音"] {
             try fm.createDirectory(at: root.appendingPathComponent(name), withIntermediateDirectories: true)
         }
+        try fm.createDirectory(at: root.appendingPathComponent("项目文档/年报 #1 +%"),
+                               withIntermediateDirectories: true)
         let longName = "家庭影像资料归档与备份说明_2026-12_StorageAndRecoveryNotesForTheArchive.md"
         for name in ["归档清单.csv", "工作笔记.md", "播放器连接说明.txt", longName] {
             try Data("HarborDAV browser fixture".utf8).write(to: root.appendingPathComponent(name))
@@ -323,6 +365,8 @@ private enum BrowserTest {
         guard fits == "true" else { throw BrowserFailure("Long file name or metadata overlapped on a narrow phone.") }
         try await compact.savePreview("compact")
         try await mobile.savePreview("mobile")
+        try await mobile.checkParentNavigation(url)
+        print("PASS parent navigation from a direct deep link, an empty folder, and a mounted folder")
         let lightPhone = Page(javaScript: true, width: 390, height: 844, appearance: .aqua)
         try await lightPhone.navigation { lightPhone.web.load(URLRequest(url: url)) }
         try await lightPhone.verifyRoot("light system appearance", scripting: true)
@@ -381,6 +425,9 @@ private enum BrowserTest {
         try await ready()
         try await page.navigation { page.web.load(URLRequest(url: url)) }
         try await page.expectHidden(true, label: "read-only preference")
+        try await page.click("#hd-mounts a", label: "影像 归档")
+        try await page.click(".hd-crumb a[rel=up]", label: "共享文件")
+        try await page.expectHidden(true, label: "returning from a read-only mount")
         guard try await page.evaluate("String(!document.querySelector('#hd-tools') && document.querySelector('.hd-permission').textContent === '只读访问')") == "true" else {
             throw BrowserFailure("Read-only share exposed write controls.")
         }
