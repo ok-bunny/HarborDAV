@@ -196,6 +196,25 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         let tools = try await evaluate("String(document.querySelectorAll('#hd-tools').length)")
         guard tools == (scripting ? "1" : "0") else { throw BrowserFailure("\(stage): toolbar count \(tools)") }
+        if scripting { try await verifyShortcuts(stage, count: 2) }
+    }
+
+    func verifyShortcuts(_ stage: String, count: Int) async throws {
+        guard try await evaluate("""
+            (() => {
+              const nav = document.querySelector('#hd-mounts');
+              const section = document.querySelector('.hd-library');
+              const list = section.getBoundingClientRect();
+              const links = Array.from(nav.querySelectorAll('a'));
+              return String(nav.getBoundingClientRect().bottom < list.top &&
+                section.querySelector('h2').textContent === '主目录' &&
+                links.length === \(count) && links.every(a => {
+                  const box = a.getBoundingClientRect();
+                  return !a.hasAttribute('aria-current') && box.bottom < list.top &&
+                    box.left >= list.left && box.right <= list.right;
+                }) && document.documentElement.scrollWidth <= innerWidth);
+            })()
+            """) == "true" else { throw BrowserFailure("\(stage): mount shortcuts must sit above the main directory.") }
     }
 
     func renderedPalette() async throws -> String {
@@ -264,6 +283,11 @@ final class Page: NSObject, WKNavigationDelegate, WKUIDelegate {
         try await click(".hd-crumb a", label: "共享文件")
         try await verifyRoot("jumped directly to the root", scripting: true)
         try await click("#hd-mounts a", label: "影像 归档")
+        guard try await evaluate("""
+            String(!document.querySelector('#hd-mounts') &&
+                   document.querySelector('h1').textContent === '影像 归档' &&
+                   document.querySelector('.hd-library h2').textContent !== '主目录')
+            """) == "true" else { throw BrowserFailure("A mounted folder was labelled as the root.") }
         try await toggleHidden(false)
         try await click(".hd-crumb a[rel=up]", label: "共享文件")
         try await verifyRoot("returned from mount", scripting: true)
@@ -450,6 +474,33 @@ private enum BrowserTest {
         }
         try await page.navigation { page.web.load(URLRequest(url: url)) }
         try await page.expectHidden(false, label: "new share on same origin has its own preference")
+        guard try await page.evaluate("String(!document.querySelector('#hd-mounts'))") == "true" else {
+            throw BrowserFailure("A share without mounts showed a shortcut bar.")
+        }
+        store.toggle(secondID)
+        try await waitUntil("stop before adding one mount") { store.phase(secondID) == .stopped }
+        for name in ["文档", "照片", "视频", "音乐", "项目"] {
+            try fm.createDirectory(at: secondRoot.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        second.readOnly = false
+        second.mounts = [Mount(name: "archive", folder: media.path)]
+        store.update(second)
+        store.toggle(secondID)
+        try await waitUntil("single mount startup") {
+            if let error = store.errorMessage { throw BrowserFailure(error) }
+            return store.phase(secondID) == .running
+        }
+        try await page.navigation { page.web.load(URLRequest(url: url)) }
+        try await page.verifyShortcuts("single mount", count: 1)
+        guard try await page.evaluate("document.querySelector('.hd-count').textContent") == "5 个文件夹" else {
+            throw BrowserFailure("The main directory counted a shortcut as a regular folder.")
+        }
+        try await page.savePreview("single-mount")
+        try await page.click("#hd-mounts a", label: "archive")
+        try await page.savePreview("inside-mount")
+        try await page.click(".hd-crumb a[rel=up]", label: "共享文件")
+        try await page.verifyShortcuts("back from the only mount", count: 1)
+        print("PASS independent shortcuts and main directory with zero, one and multiple mounts")
         print("PASS desktop and mobile layout, read-only and writable views, hidden preferences and navigation")
     }
 
