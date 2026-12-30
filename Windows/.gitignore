@@ -1,0 +1,14 @@
+bin/
+obj/
+dist/
+*.user
+*.suo
+.vs/
+.DS_Store
+._*
+*.pfx
+*.p12
+*.key
+*.pem
+*.log
+shares.json
