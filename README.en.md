@@ -4,17 +4,17 @@
 
 Share folders from a Mac or Windows 11 PC. Other devices on the same network can use a browser, Finder, File Explorer or a WebDAV client. The management window and browser interface are in Simplified Chinese.
 
-## Download 1.4.4
+## Downloads
 
 | Platform | Hardware | Download |
 | --- | --- | --- |
-| Windows 11 x64 | Intel and AMD PCs | [Portable ZIP for x64](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/HarborDAV-v1.4.4-Windows-11-x64.zip) |
-| Windows 11 ARM64 | Arm devices and Parallels on Apple silicon | [Portable ZIP for ARM64](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/HarborDAV-v1.4.4-Windows-11-arm64.zip) |
-| macOS 13 or later | Apple silicon | [macOS ARM64 ZIP](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/HarborDAV-v1.4.4-macOS-arm64.zip) |
+| Windows 11 x64 · 1.4.5 | Intel and AMD PCs | [Portable ZIP for x64](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.5/HarborDAV-v1.4.5-Windows-11-x64.zip) |
+| Windows 11 ARM64 · 1.4.5 | Arm devices and Parallels on Apple silicon | [Portable ZIP for ARM64](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.5/HarborDAV-v1.4.5-Windows-11-arm64.zip) |
+| macOS · 1.4.4 | Apple silicon, macOS 13 or later | [macOS ARM64 ZIP](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/HarborDAV-v1.4.4-macOS-arm64.zip) |
 
-[Windows source folder](Windows/) · [Windows source ZIP](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/HarborDAV-v1.4.4-Windows-source.zip) · [SHA-256 checksums](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/SHA256SUMS.txt)
+[Windows source folder](Windows/) · [Windows source ZIP](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.5/HarborDAV-v1.4.5-Windows-source.zip) · [Windows SHA-256](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.5/SHA256SUMS.txt) · [macOS SHA-256](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/SHA256SUMS.txt)
 
-The Windows port was added after the original v1.4.4 tag. Use the dedicated Windows source ZIP above. GitHub’s automatic archives for that tag contain the Mac version only.
+**[Windows 1.4.5](https://github.com/ok-bunny/HarborDAV/releases/tag/v1.4.5)** lets you browse other folders while uploading. It checks for read-only targets and rolls back file operations if saving WebDAV properties fails. Quit the old version and launch the new one under the same Windows account to retain your settings. [macOS remains at 1.4.4](https://github.com/ok-bunny/HarborDAV/releases/tag/v1.4.4).
 
 ## Start a share
 

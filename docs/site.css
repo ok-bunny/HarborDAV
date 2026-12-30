@@ -89,7 +89,11 @@ h2{font-weight:690;font-size:clamp(26px,2.65vw,35px);line-height:1.35;letter-spa
 .packages{margin:25px 0 18px;display:grid;grid-template-columns:1.1fr 1fr;gap:21px}
 article{border:1px solid var(--line);border-radius:18px;background:linear-gradient(140deg,#283c50ab,#1e3048ab);padding:24px 26px;display:flex;flex-direction:column;gap:11px}
 article:target{border-color:#87cbdf99}
-article h3{font-size:22px;letter-spacing:-.03em;gap:12px;margin:0 0 6px}
+.update-note{margin-top:13px;color:var(--muted);font-size:15px;line-height:1.8;text-wrap:pretty}
+.platform-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+.platform-title a{color:#b8d9eb;font:600 14px/1.5 ui-monospace,Consolas,monospace;border-bottom:1px solid #acd6fa52}
+.platform-title a:hover{color:var(--ink);border-color:currentColor}
+article h3{font-size:22px;letter-spacing:-.03em;gap:12px}
 article h3 .i{width:25px;height:25px;color:var(--accent)}
 .download-row{display:grid;align-items:center;grid-template-columns:93px 1fr auto;gap:9px;padding:13px 12px;border-radius:10px;border:1px solid #c0d9f72e;background:#14243999;font-size:13px;line-height:1.5;color:#cbdaeb}
 .download-row span:first-child{font-size:15px;color:var(--accent)}
@@ -159,6 +163,8 @@ footer .brand img{width:28px;height:28px}
   .download-row{grid-template-columns:83px 1fr}
   .size{display:none}
   .extras{gap:10px 16px}
+  .extras a{font-size:13px}
+  .update-note{font-size:14px}
   .extras span{flex-basis:100%}
   footer .wrap{flex-wrap:wrap;gap:16px;padding:22px 0;font-size:13px}
   footer .brand{flex-basis:100%}

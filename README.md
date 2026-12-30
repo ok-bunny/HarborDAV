@@ -4,17 +4,17 @@
 
 HarborDAV 是一款适用于 macOS 和 Windows 11 的中文 WebDAV 文件共享应用。选好文件夹后，其他设备就能通过浏览器浏览、下载文件，或通过 WebDAV 客户端挂载目录。开启写入权限后，也可以从浏览器上传整个文件夹。
 
-## 下载 1.4.4
+## 下载
 
 | 系统 | 适用设备 | 下载 |
 | --- | --- | --- |
-| Windows 11 x64 | Intel、AMD 电脑 | [x64 便携版 ZIP](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/HarborDAV-v1.4.4-Windows-11-x64.zip) |
-| Windows 11 ARM64 | Windows on Arm、Apple 芯片上的 Parallels | [ARM64 便携版 ZIP](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/HarborDAV-v1.4.4-Windows-11-arm64.zip) |
-| macOS 13 及以上 | Apple 芯片 Mac | [macOS ARM64 ZIP](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/HarborDAV-v1.4.4-macOS-arm64.zip) |
+| Windows 11 x64 · 1.4.5 | Intel、AMD 电脑 | [x64 便携版 ZIP](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.5/HarborDAV-v1.4.5-Windows-11-x64.zip) |
+| Windows 11 ARM64 · 1.4.5 | Windows on Arm、Apple 芯片上的 Parallels | [ARM64 便携版 ZIP](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.5/HarborDAV-v1.4.5-Windows-11-arm64.zip) |
+| macOS · 1.4.4 | Apple 芯片 Mac，macOS 13 及以上 | [macOS ARM64 ZIP](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/HarborDAV-v1.4.4-macOS-arm64.zip) |
 
-[Windows 源码目录](Windows/) · [Windows 源码 ZIP](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/HarborDAV-v1.4.4-Windows-source.zip) · [SHA-256 校验清单](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/SHA256SUMS.txt)
+[Windows 源码目录](Windows/) · [Windows 源码 ZIP](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.5/HarborDAV-v1.4.5-Windows-source.zip) · [Windows SHA-256](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.5/SHA256SUMS.txt) · [macOS SHA-256](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/SHA256SUMS.txt)
 
-Windows 版在 v1.4.4 发布后加入。GitHub 按原标签自动生成的源码包只有 Mac 版，下载 Windows 源码请使用上面的专用 ZIP。
+**[Windows 1.4.5](https://github.com/ok-bunny/HarborDAV/releases/tag/v1.4.5)** 支持在上传期间浏览其他目录。覆盖前会检查只读文件，属性保存失败时会回滚文件操作。退出旧版并在同一 Windows 账户下运行新版即可保留已有设置。[macOS 版保持 1.4.4](https://github.com/ok-bunny/HarborDAV/releases/tag/v1.4.4)。
 
 ## 安装与首次连接
 
