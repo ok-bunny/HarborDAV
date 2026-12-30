@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#121f30">
+  <meta name="description" content="Choose a folder on your Mac or Windows 11 PC. Open it on another device on your network with a browser or WebDAV client.">
+  <title>HarborDAV · WebDAV file sharing for macOS and Windows 11</title>
+  <link rel="canonical" href="https://ok-bunny.github.io/HarborDAV/en/">
+  <link rel="alternate" hreflang="zh-CN" href="https://ok-bunny.github.io/HarborDAV/">
+  <link rel="alternate" hreflang="en" href="https://ok-bunny.github.io/HarborDAV/en/">
+  <link rel="alternate" hreflang="x-default" href="https://ok-bunny.github.io/HarborDAV/">
+  <link rel="icon" href="../assets/harbor-mark.ico">
+  <link rel="apple-touch-icon" href="../assets/harbor-mark.png">
+  <link rel="stylesheet" href="../site.css">
+  <script defer src="../preview.js"></script>
+</head>
+<body>
+<header><nav class="wrap" aria-label="Main navigation">
+  <a class="brand" href="./"><img width="34" height="34" src="../assets/harbor-mark.png" alt="">HarborDAV</a>
+  <a class="nav-link" href="#download">Download</a>
+  <a class="nav-link" href="#guide">Get started</a>
+  <a class="repo" href="https://github.com/ok-bunny/HarborDAV">GitHub <svg class="i i-out" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+  <a class="language" lang="zh-CN" hreflang="zh-CN" href="../"><svg class="i i-globe" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>简体中文</a>
+</nav></header>
+<main class="wrap">
+  <section class="hero">
+    <div class="intro">
+      <a class="version" href="https://github.com/ok-bunny/HarborDAV/releases/tag/v1.4.4"><span>v1.4.4</span>Now on Windows 11 <svg class="i i-right" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a>
+      <h1>One folder.<br><em>All your devices.</em></h1>
+      <p>Choose a folder on your Mac or Windows 11 PC. Open it on another device on your network with a browser or WebDAV client.</p>
+      <div class="actions">
+        <a class="button primary" href="#windows"><svg class="i i-windows" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" stroke="none" d="M2 2h9.3v9.3H2zm10.7 0H22v9.3h-9.3zM2 12.7h9.3V22H2zm10.7 0H22V22h-9.3z"/></svg> Get for Windows</a>
+        <a class="button" href="https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/HarborDAV-v1.4.4-macOS-arm64.zip"><svg class="i i-apple" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path stroke="none" fill="currentColor" d="M17 1.4c.1 1.25-.46 2.6-1.25 3.51-.88.99-2.25 1.79-3.56 1.69-.19-1.31.48-2.72 1.24-3.58C14.3 2.06 15.76 1.42 17 1.4Zm3.71 15.77c-.5 1.2-1.05 2.31-1.8 3.31-.92 1.22-1.78 2.22-3.15 2.25-1.27 0-1.68-.79-3.34-.79-1.65 0-2.16.77-3.38.81-1.34.04-2.36-1.1-3.29-2.31C3.8 17.88 2.39 13.1 4.31 9.85c.96-1.65 2.65-2.67 4.48-2.7 1.3-.02 2.57.86 3.37.86.82 0 2.32-1.05 3.92-.9.7.03 2.65.28 3.89 2-3.37 2.04-3 6.66.74 8.06Z"/></svg> Get for macOS</a>
+      </div>
+      <div class="platforms">Windows 11 · x64 / ARM64　 macOS 13+ · Apple silicon</div>
+    </div>
+    <div class="example" aria-label="Interactive browser preview" role="group">
+      <div class="orbit"></div>
+      <div class="window">
+        <div class="window-bar"><span><img width="34" height="34" src="../assets/harbor-mark.png" alt="">HarborDAV</span><small>Read only</small></div>
+        <div class="browser">
+          <h2 id="demo-name">Shared files</h2>
+          <div class="mounts"><span>Other folders</span><button type="button" data-folder="3"><svg class="i i-drive" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M2 13h20M17 16.5h.25"/></svg> Archive <svg class="i i-right" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></div>
+          <button type="button" id="back" hidden>Shared files <span>/</span></button>
+          <div class="listing">
+            <div class="list-heading"><strong id="demo-list">Main folder</strong>
+            <label for="hidden-files"><input type="checkbox" id="hidden-files">Show hidden</label></div>
+            <ul id="rows" aria-live="polite"><li><button type="button" data-folder="0"><span class="file-icon"><svg class="i i-folder" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" stroke="none" d="M2 5a2 2 0 0 1 2-2h5l2.5 3H20a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/><path d="M5 10h14" stroke="#3d5d7d" stroke-width="1.3"/></svg></span>Photos<svg class="i i-right" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></li><li><button type="button" data-folder="1"><span class="file-icon"><svg class="i i-folder" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" stroke="none" d="M2 5a2 2 0 0 1 2-2h5l2.5 3H20a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/><path d="M5 10h14" stroke="#3d5d7d" stroke-width="1.3"/></svg></span>Projects<svg class="i i-right" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></li><li><button type="button" data-folder="2"><span class="file-icon"><svg class="i i-folder" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" stroke="none" d="M2 5a2 2 0 0 1 2-2h5l2.5 3H20a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/><path d="M5 10h14" stroke="#3d5d7d" stroke-width="1.3"/></svg></span>Music<svg class="i i-right" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></li></ul>
+          </div>
+        </div>
+      </div>
+      <p class="caption">Interactive preview · Explore the sample folders</p>
+    </div>
+  </section>
+  <section id="download">
+    <div class="heading"><h2>Download HarborDAV</h2><a class="text-link" href="https://github.com/ok-bunny/HarborDAV/releases/tag/v1.4.4">Release notes · v1.4.4 <svg class="i i-out" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a></div>
+    <div class="packages">
+      <article id="windows">
+        <h3><svg class="i i-windows" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" stroke="none" d="M2 2h9.3v9.3H2zm10.7 0H22v9.3h-9.3zM2 12.7h9.3V22H2zm10.7 0H22V22h-9.3z"/></svg>Windows 11</h3>
+        <a class="download-row" href="https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/HarborDAV-v1.4.4-Windows-11-x64.zip">
+        <span><svg class="i i-down" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg> <b>x64</b></span><span>Intel and AMD PCs</span><span class="size">ZIP · 83.8 MB</span></a>
+        <a class="download-row" href="https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/HarborDAV-v1.4.4-Windows-11-arm64.zip">
+        <span><svg class="i i-down" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg> <b>ARM64</b></span><span>Arm PCs and Parallels on Apple silicon</span><span class="size">ZIP · 78.8 MB</span></a>
+        <p>Unzip and run <code>HarborDAV.exe</code>. Includes .NET. The executable is unsigned.</p>
+      </article>
+      <article id="mac">
+        <h3><svg class="i i-apple" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path stroke="none" fill="currentColor" d="M17 1.4c.1 1.25-.46 2.6-1.25 3.51-.88.99-2.25 1.79-3.56 1.69-.19-1.31.48-2.72 1.24-3.58C14.3 2.06 15.76 1.42 17 1.4Zm3.71 15.77c-.5 1.2-1.05 2.31-1.8 3.31-.92 1.22-1.78 2.22-3.15 2.25-1.27 0-1.68-.79-3.34-.79-1.65 0-2.16.77-3.38.81-1.34.04-2.36-1.1-3.29-2.31C3.8 17.88 2.39 13.1 4.31 9.85c.96-1.65 2.65-2.67 4.48-2.7 1.3-.02 2.57.86 3.37.86.82 0 2.32-1.05 3.92-.9.7.03 2.65.28 3.89 2-3.37 2.04-3 6.66.74 8.06Z"/></svg>macOS</h3>
+        <a class="download-row" href="https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/HarborDAV-v1.4.4-macOS-arm64.zip">
+        <span><svg class="i i-down" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg> <b>ARM64</b></span><span>Apple silicon · macOS 13 or later</span><span class="size">ZIP · 0.8 MB</span></a>
+        <p>Unzip and move <code>HarborDAV.app</code> to Applications. Locally signed and not notarized by Apple.</p>
+      </article>
+    </div>
+    <div class="extras">
+      <span>The app interface is in Simplified Chinese.</span>
+      <a href="https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/HarborDAV-v1.4.4-Windows-source.zip"><svg class="i i-code" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18"/></svg>Windows source ZIP</a>
+      <a href="https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/SHA256SUMS.txt"><svg class="i i-check" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 5 8-3 8 3v6c0 5-3 8-8 11-5-3-8-6-8-11zM8 11l3 3 5-5"/></svg>SHA-256 checksums</a>
+    </div>
+  </section>
+  <section id="guide">
+    <h2>Start sharing</h2>
+    <ol><li><svg class="i i-folder" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" stroke="none" d="M2 5a2 2 0 0 1 2-2h5l2.5 3H20a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/><path d="M5 10h14" stroke="#3d5d7d" stroke-width="1.3"/></svg><h3>Choose a folder</h3><p>Drag a folder into the window. Add a shortcut in Settings to share another drive at the same address.</p></li><li><svg class="i i-lock" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg><h3>Set permissions</h3><p>Shares start with anonymous read access. Require a login to restrict access, or enable writes to upload whole folders from the browser.</p></li><li><svg class="i i-link" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 15 6-6m-5 0 4-4a4 4 0 0 1 6 6l-4 4M8 9l-4 4a4 4 0 0 0 6 6l4-4"/></svg><h3>Connect a device</h3><p>Start the share. Scan its QR code with your phone or open the address in a browser, Finder or File Explorer.</p></li></ol>
+    <p class="support">Close the window to keep sharing in the background. Reopen HarborDAV from the Mac menu bar or Windows system tray.</p>
+  </section>
+</main>
+<footer><div class="wrap"><a class="brand" href="./"><img width="34" height="34" src="../assets/harbor-mark.png" alt="">HarborDAV</a><a href="https://github.com/ok-bunny/HarborDAV/tree/main/Windows">Windows source</a><a href="https://github.com/ok-bunny/HarborDAV">Repository</a><a href="https://github.com/ok-bunny/HarborDAV/issues">Report an issue</a></div></footer>
+<template id="file-icon"><svg class="i i-document" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h8l5 5v15H5V2zM14 2v6h5M9 12h6M9 16h5"/></svg></template>
+</body>
+</html>

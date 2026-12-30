@@ -1,14 +1,26 @@
 # HarborDAV
 
-HarborDAV 是一款中文 macOS WebDAV 服务器。选中 Mac 上的文件夹并启动共享，其他设备就能用浏览器下载文件，或通过访达和 WebDAV 客户端把它当作网络磁盘使用。开启写入权限后，浏览器也可以上传整个文件夹。
+[English](README.en.md) · [中文官网](https://ok-bunny.github.io/HarborDAV/) · [发行版本](https://github.com/ok-bunny/HarborDAV/releases)
 
-1.4.4 将网页首页的附加目录移到文件列表上方，列表标题会标明「主目录」。管理窗口和共享网页保持深蓝磨砂配色。
+HarborDAV 是一款适用于 macOS 和 Windows 11 的中文 WebDAV 文件共享应用。选好文件夹后，其他设备就能通过浏览器浏览、下载文件，或通过 WebDAV 客户端挂载目录。开启写入权限后，也可以从浏览器上传整个文件夹。
+
+## 下载 1.4.4
+
+| 系统 | 适用设备 | 下载 |
+| --- | --- | --- |
+| Windows 11 x64 | Intel、AMD 电脑 | [x64 便携版 ZIP](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/HarborDAV-v1.4.4-Windows-11-x64.zip) |
+| Windows 11 ARM64 | Windows on Arm、Apple 芯片上的 Parallels | [ARM64 便携版 ZIP](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/HarborDAV-v1.4.4-Windows-11-arm64.zip) |
+| macOS 13 及以上 | Apple 芯片 Mac | [macOS ARM64 ZIP](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/HarborDAV-v1.4.4-macOS-arm64.zip) |
+
+[Windows 源码目录](Windows/) · [Windows 源码 ZIP](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/HarborDAV-v1.4.4-Windows-source.zip) · [SHA-256 校验清单](https://github.com/ok-bunny/HarborDAV/releases/download/v1.4.4/SHA256SUMS.txt)
+
+Windows 版在 v1.4.4 发布后加入。GitHub 按原标签自动生成的源码包只有 Mac 版，下载 Windows 源码请使用上面的专用 ZIP。
 
 ## 安装与首次连接
 
-1. 从最新发布页下载适合 Mac 芯片的应用压缩包，解压后将 `HarborDAV.app` 放入「应用程序」。本次提供 Apple 芯片（`arm64`）版本，最低构建目标为 macOS 13。[下载最新版本](https://github.com/ok-bunny/HarborDAV/releases/latest)
-2. 首次打开 HarborDAV 时，如果还没有共享，管理窗口会自动显示。点击「选择文件夹」或把文件夹拖入主窗口。新共享默认允许局域网设备匿名浏览和下载。需要限制访问时，请先在「设置」中开启「需要登录」并填写用户名和密码。
-3. 点击「启动共享」，在「概览」中复制连接地址，或点击「扫码与分享」放大二维码、分享链接。同一网络的其他设备可以用浏览器打开这个地址。在 Mac 上，打开访达后按 **⌘K**，粘贴地址并连接。
+1. **Windows 11**　解压到本地文件夹，双击 `HarborDAV.exe`。已包含 .NET 运行时，程序未做代码签名。**macOS**　解压后将 `HarborDAV.app` 放入「应用程序」。Mac 版使用本机临时签名，未经过 Apple 公证。
+2. 点击「选择文件夹」或把文件夹拖入主窗口。新共享默认允许可连接的设备匿名浏览和下载。若要限制访问，请先在「设置」中开启「需要登录」并填写用户名和密码。
+3. 点击「启动共享」，在「概览」中复制连接地址，或点击「扫码与分享」放大二维码。同一网络下的设备可以用浏览器打开这个地址，也能用访达或 Windows 文件资源管理器连接。
 
 ## 在网页里管理文件
 
@@ -30,12 +42,17 @@ HarborDAV 是一款中文 macOS WebDAV 服务器。选中 Mac 上的文件夹并
 ## 认证、HTTPS 与运行状态
 
 - **认证**　每个共享都可选择 Basic 或 Digest。首次设置或更改密码后，可以点击「保存密码」，也可以直接启动，让应用保存当前输入的密码。使用 Basic 时建议启用 HTTPS，以加密传输凭据。
-- **HTTPS**　可以自动生成自签名证书，或导入含证书和私钥的 PKCS #12 文件。使用自签名证书时，客户端需要信任该证书。TLS 1.3 的可用性取决于 macOS 提供的 TLS 模块，下方协议测试会报告协商结果。
-- **后台运行**　HarborDAV 默认在菜单栏运行，Dock 中不常驻图标。已有共享配置时，启动后会停留在菜单栏。勾选「打开 App 时启动此共享」后，应用下次打开时会恢复该共享。
-- **打开管理窗口**　点击菜单栏图标，选择「打开 HarborDAV」。应用已在运行时，也可以在访达中再次打开 App，将窗口带回前台。关闭窗口后，已启动的共享会继续运行。菜单栏可单独启停共享，也可以将文件夹拖到图标上直接启动共享。
-- **故障排查**　从「活动日志」查看最近的请求和启动错误。主目录无法读取时，请确认磁盘已挂载，并检查「系统设置 → 隐私与安全性 → 文件与文件夹」中 HarborDAV 对相应位置的访问权限。端口被占用时，可在停止状态下修改端口。
+- **HTTPS**　可以自动生成自签名证书，或导入含证书和私钥的 PKCS #12 文件。使用自签名证书时，客户端需要信任该证书。Windows 版还支持导入 `.pfx` 文件。
+- **后台运行**　关闭窗口后，已启动的共享会继续运行。通过 Mac 菜单栏或 Windows 通知区域的图标可以重新打开管理窗口、启停共享或退出程序。勾选打开应用时启动共享的选项后，下次打开应用会恢复该共享。
+- **故障排查**　从「活动日志」查看最近的请求和启动错误。主目录无法读取时，请确认磁盘已挂载，并检查当前账户的访问权限。Mac 用户还可以检查「系统设置 → 隐私与安全性 → 文件与文件夹」中 HarborDAV 对相应位置的访问权限。端口被占用时，可在停止状态下修改端口。
 
 ## 从源码构建
+
+### Windows 11
+
+使用 .NET 10 SDK，在 `Windows` 目录运行 `build.cmd arm64` 或 `build.cmd x64`。运行 `test.cmd` 检查 WPF 界面、WebView2 交互及 WebDAV 读写。[Windows 构建说明](Windows/README.md) · [使用指南](Windows/README.txt)
+
+### macOS
 
 需要 macOS 和带有 Apache、APR 开发头文件的 Xcode Command Line Tools。在仓库根目录运行构建脚本。
 
@@ -62,4 +79,6 @@ python3 Tools/package-release.py build/HarborDAV.app dist/HarborDAV-macOS.zip
 
 ## 第三方组件
 
-HarborDAV 使用 Apache HTTP Server 核心和目录索引模块，并使用 macOS 提供的 WebDAV 模块与 PCRE2 库。第三方来源、版权和许可见仓库内的上游文件。应用包也包含对应许可声明。[组件来源](Vendor/SOURCES) · [Apache HTTP Server 许可](Vendor/LICENSE-httpd) · [Apache NOTICE](Vendor/NOTICE-httpd) · [PCRE2 许可](Vendor/LICENSE-pcre2)
+Windows 版使用 .NET、WPF、Kestrel 和 QRCoder。[Windows 组件许可](Windows/Licenses)
+
+Mac 版使用 Apache HTTP Server 核心和目录索引模块，并使用 macOS 提供的 WebDAV 模块与 PCRE2 库。第三方来源、版权和许可见仓库内的上游文件。应用包也包含对应许可声明。[组件来源](Vendor/SOURCES) · [Apache HTTP Server 许可](Vendor/LICENSE-httpd) · [Apache NOTICE](Vendor/NOTICE-httpd) · [PCRE2 许可](Vendor/LICENSE-pcre2)
