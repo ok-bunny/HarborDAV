@@ -77,9 +77,11 @@ internal static partial class Checks {
             w.Port.Text="99999";
             Assert(active.Data.Port==share.Port && !w.RunButton.IsEnabled,"invalid port persisted");
             w.Port.Text="19003";
+            w.Port.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
             Assert(active.Data.Port==19003&&new Store(store.Root).Shares[0].Name=="测试资料","valid settings");
             w.ContentScroll.ScrollToEnd();
             Save(w,"settings-bottom");
+            EditChecks(w,store,active);
             w.Hide();
             Console.WriteLine("PASS WPF startup, overview, QR, stop/start, settings, persistence, invalid port, compact window");
         } finally { app.Shutdown();temp.Delete(true); }

@@ -85,7 +85,8 @@ internal sealed class ShareServer : IAsyncDisposable {
                 PathTooLongException=>414,IOException io when (io.HResult&65535)==112=>507,
                 IOException=>409,ArgumentException=>400,_=>500
             };
-            if(ctx.Response.StatusCode==500) log("请求处理失败 · "+e.GetType().Name);
+            if(e is AggregateException rollback) log(rollback.Message);
+            else if(ctx.Response.StatusCode==500) log("请求处理失败 · "+e.GetType().Name);
         } finally {
             string label=raw.Length>320?raw[..320]+"…":raw;
             log($"{ctx.Connection.RemoteIpAddress}  {req.Method}  {label}  {ctx.Response.StatusCode}");
@@ -132,19 +133,27 @@ internal sealed class ShareServer : IAsyncDisposable {
             return;
         }
         if(share.ReadOnly && req.Method!="PROPFIND") throw new DavError(405,"只读访问。");
+        if(req.Method=="PUT") { await Upload(ctx,raw); return; }
+        if(req.Method=="PROPFIND") {
+            DavState snapshot;
+            Node requested;
+            await mutate.WaitAsync(ctx.RequestAborted);
+            try {
+                dav.Expire();
+                requested=paths.Resolve(raw);
+                snapshot=dav.Snapshot();
+            } finally { mutate.Release(); }
+            await snapshot.Find(ctx,requested,paths);
+            return;
+        }
         await mutate.WaitAsync(ctx.RequestAborted);
         try {
             dav.Expire();
             var node=paths.Resolve(raw);
-            if(req.Method=="PROPFIND") { await dav.Find(ctx,node,paths);return; }
             if(node.Root && req.Method is not ("LOCK" or "UNLOCK" or "PROPPATCH")) throw new DavError(403,"不能修改共享根目录。");
             if(req.Method is not ("LOCK" or "UNLOCK" or "COPY")) dav.EnsureUnlocked(req,node,req.Method is "DELETE" or "MOVE");
             Preconditions(req,node);
             switch(req.Method) {
-                case "PUT":
-                    if(node.Folder || raw.EndsWith('/')) throw new DavError(405,"不能覆盖文件夹。");
-                    await Upload(ctx,node);
-                    break;
                 case "MKCOL":
                     if(node.Exists) throw new DavError(405,"目标已存在。");
                     if(req.ContentLength>0) throw new DavError(415,"目录不接受内容。");
@@ -154,9 +163,13 @@ internal sealed class ShareServer : IAsyncDisposable {
                     break;
                 case "DELETE":
                     if(!node.Exists) throw new DavError(404,"对象不存在。");
-                    SharePaths.InspectTree(node.Disk);
-                    Delete(node.Disk);
-                    dav.Removed(node.Disk);
+                    SharePaths.InspectTree(node.Disk,true);
+                    string retired=Stage(node);
+                    FileChanges.Run(steps=>{
+                        steps.Move(node.Disk,retired);
+                        dav.Remove(node.Disk);
+                    });
+                    Cleanup(retired);
                     res.StatusCode=204;
                     break;
                 case "COPY":case "MOVE": await Transfer(ctx,node);break;
@@ -177,23 +190,61 @@ internal sealed class ShareServer : IAsyncDisposable {
             throw new DavError(412,"文件版本已更改。");
     }
     static string Stage(Node node)=>Path.Combine(Path.GetDirectoryName(node.Disk)!,".harbordav-"+Guid.NewGuid().ToString("N"));
-    async Task Upload(HttpContext ctx,Node node) {
-        CheckParent(node);
-        string temp=Stage(node);
-        bool exists=node.Exists;
+    // Only use Cleanup after commit or for a private, uncommitted copy. A
+    // cleanup error must not turn a successful operation into a failed request.
+    void Cleanup(string path) {
         try {
-            await using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None,65536,true))
-                await ctx.Request.Body.CopyToAsync(stream,ctx.RequestAborted);
-            var current=paths.Resolve(node.Url);
-            Preconditions(ctx.Request,current);
-            File.Move(temp,current.Disk,exists && ctx.Request.Headers.IfNoneMatch!="*");
-            ctx.Response.StatusCode=exists?204:201;
-            ctx.Response.Headers.ETag=current.ETag;
-        } finally { File.Delete(temp); }
+            if(Directory.Exists(path)) Directory.Delete(path,true);
+            else File.Delete(path);
+        } catch(Exception e) when (e is IOException or UnauthorizedAccessException) {
+            log($"临时文件清理未完成，请核对 {path} · {e.GetType().Name}");
+        }
     }
-    static void Delete(string path) {
-        if(Directory.Exists(path)) Directory.Delete(path,true);
-        else File.Delete(path);
+    Node CheckUpload(HttpRequest request,string raw) {
+        var node=paths.Resolve(raw);
+        if(node.Root) throw new DavError(403,"不能替换共享目录。");
+        if(node.Folder || raw.EndsWith('/')) throw new DavError(405,"不能覆盖文件夹。");
+        CheckParent(node);
+        dav.Expire();
+        dav.EnsureUnlocked(request,node);
+        Preconditions(request,node);
+        if(node.Exists && node.Attributes.HasFlag(FileAttributes.ReadOnly)) throw new DavError(403,"文件只读。");
+        return node;
+    }
+    async Task Upload(HttpContext ctx,string raw) {
+        var token=ctx.RequestAborted;
+        string temp;
+        string? previous;
+        FileStream incoming;
+        await mutate.WaitAsync(token);
+        try {
+            var node=CheckUpload(ctx.Request,raw);
+            previous=node.Exists?node.ETag:null;
+            temp=Stage(node);
+            incoming=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None,65536,true);
+        } finally { mutate.Release(); }
+
+        // Do not serialize receiving the body with directory browsing or other uploads.
+        bool installed=false;
+        try {
+            await using(incoming) await ctx.Request.Body.CopyToAsync(incoming,token);
+            await mutate.WaitAsync(token);
+            try {
+                var current=CheckUpload(ctx.Request,raw);
+                if(previous!=(current.Exists?current.ETag:null)) throw new DavError(412,"上传期间目标文件已更改。");
+                if(previous!=null) PreserveHidden(current.Disk,temp);
+                var tag=new FileInfo(temp);
+                string etag=Node.FileTag(tag.Length,tag.LastWriteTimeUtc);
+                File.Move(temp,current.Disk,previous!=null);
+                installed=true;
+                ctx.Response.StatusCode=previous==null?201:204;
+                ctx.Response.Headers.ETag=etag;
+            } finally { mutate.Release(); }
+        } finally { if(!installed) Cleanup(temp); }
+    }
+    static void PreserveHidden(string source,string copy) {
+        if((File.GetAttributes(source)&FileAttributes.Hidden)!=0)
+            File.SetAttributes(copy,File.GetAttributes(copy)|FileAttributes.Hidden);
     }
     static async Task Copy(string from,string to,bool deep,CancellationToken token) {
         token.ThrowIfCancellationRequested();
@@ -210,6 +261,7 @@ internal sealed class ShareServer : IAsyncDisposable {
             await source.CopyToAsync(output,token);
         }
         File.SetLastWriteTimeUtc(to,File.GetLastWriteTimeUtc(from));
+        PreserveHidden(from,to);
     }
     async Task Transfer(HttpContext ctx,Node node) {
         if(!node.Exists) throw new DavError(404,"对象不存在。");
@@ -223,28 +275,46 @@ internal sealed class ShareServer : IAsyncDisposable {
             destination=uri.AbsolutePath;
         }
         var target=paths.Resolve(destination);
-        if(target.Root || SharePaths.Under(target.Disk,node.Disk) || SharePaths.Under(node.Disk,target.Disk)) throw new DavError(403,"目标目录无效。");
-        bool exists=target.Exists,move=req.Method=="MOVE",deep=move||req.Headers["Depth"]!="0";
+        bool move=req.Method=="MOVE",deep=move||req.Headers["Depth"]!="0";
+        if(target.Root) throw new DavError(403,"不能替换共享目录。");
+        if(move && string.Equals(target.Disk,node.Disk,StringComparison.OrdinalIgnoreCase) && target.Name!=node.Name) {
+            // A two-step rename also works on shares that ignore a case-only rename.
+            // Neither step uses overwrite, including on case-sensitive volumes.
+            string middle=Stage(node);
+            FileChanges.Run(steps=>{
+                steps.Move(node.Disk,middle);
+                steps.Move(middle,target.Disk);
+            });
+            ctx.Response.StatusCode=204;
+            return;
+        }
+        if(SharePaths.Under(target.Disk,node.Disk) || SharePaths.Under(node.Disk,target.Disk))
+            throw new DavError(403,"目标目录无效。");
+        bool exists=target.Exists;
         if(exists && req.Headers["Overwrite"]=="F") throw new DavError(412,"目标已存在。");
         CheckParent(target);
         dav.EnsureUnlocked(req,target,true);
-        SharePaths.InspectTree(node.Disk);
-        SharePaths.InspectTree(target.Disk);
         bool rename=move && string.Equals(Path.GetPathRoot(node.Disk),Path.GetPathRoot(target.Disk),StringComparison.OrdinalIgnoreCase);
-        string temp=rename?node.Disk:Stage(target), backup=Stage(target);
+        if(exists) SharePaths.InspectTree(target.Disk,true);
+        if(move) SharePaths.InspectTree(node.Disk,!rename);
+
+        string staged=rename?node.Disk:Stage(target);
+        string? oldTarget=exists?Stage(target):null;
+        string? oldSource=move&&!rename?Stage(node):null;
+        bool committed=false;
         try {
-            if(!rename) await Copy(node.Disk,temp,deep,ctx.RequestAborted);
-            if(exists) MoveLocal(target.Disk,backup);
-            try { MoveLocal(temp,target.Disk); }
-            catch { if(exists) MoveLocal(backup,target.Disk); throw; }
-            if(exists) Delete(backup);
-            if(move&&!rename) Delete(node.Disk);
-            dav.Transfer(node.Disk,target.Disk,move,deep);
-            ctx.Response.StatusCode=exists?204:201;
-        } finally { if(!rename) Delete(temp); }
-    }
-    static void MoveLocal(string from,string to) {
-        if(Directory.Exists(from)) Directory.Move(from,to);
-        else File.Move(from,to);
+            if(!rename) await Copy(node.Disk,staged,deep,ctx.RequestAborted);
+            ctx.RequestAborted.ThrowIfCancellationRequested();
+            FileChanges.Run(steps=>{
+                if(oldTarget!=null) steps.Move(target.Disk,oldTarget);
+                if(oldSource!=null) steps.Move(node.Disk,oldSource);
+                steps.Move(staged,target.Disk);
+                dav.Relocate(node.Disk,target.Disk,move,deep);
+            });
+            committed=true;
+        } finally { if(!rename&&!committed) Cleanup(staged); }
+        if(oldTarget!=null) Cleanup(oldTarget);
+        if(oldSource!=null) Cleanup(oldSource);
+        ctx.Response.StatusCode=exists?204:201;
     }
 }

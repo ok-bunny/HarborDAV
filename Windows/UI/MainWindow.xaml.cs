@@ -1,12 +1,10 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Net.NetworkInformation;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
-using Microsoft.Win32;
 
 namespace HarborDAV;
 
@@ -15,13 +13,26 @@ internal sealed class Entry(Share data) {
     public ShareServer? Server;
     public bool Running=>Server!=null;
     public bool Busy;
+    public string UserDraft=data.Username;
     public string PasswordDraft="";
+    public List<Mount>? MountDraft;
+    public string? MountError;
+    public bool HasCredential=>Data.Username==UserDraft && Data.Credential!=null;
     readonly Queue<string> log=new();
-    public string[] Logs { get {lock(log)return log.ToArray();} }
+    long revision;
+    public bool HasLogs { get {lock(log)return log.Count!=0;} }
+    public string? ReadLog(ref long seen) {
+        lock(log) {
+            if(seen==revision)return null;
+            seen=revision;
+            return string.Join(Environment.NewLine,log);
+        }
+    }
     public void Log(string message) {
         lock(log) {
             log.Enqueue($"{DateTime.Now:HH:mm:ss}   {message}");
             while(log.Count>200) log.Dequeue();
+            revision++;
         }
     }
 }
@@ -75,10 +86,10 @@ public partial class MainWindow : Window {
     void OnClosing(object? sender,CancelEventArgs e) {
         if(exiting) return;
         e.Cancel=true;
-        Hide();
+        if(CommitEdits()) Hide();
     }
     internal async Task Quit() {
-        if(exiting) return;
+        if(exiting || !CommitEdits()) return;
         exiting=true;
         IsEnabled=false;
         NetworkChange.NetworkAddressChanged-=NetworkUpdated;
@@ -95,14 +106,18 @@ public partial class MainWindow : Window {
         if(entry.Busy||exiting)return;
         try {
             if(!entry.Running) {
-                if(current==entry && !ValidPort()) throw new InvalidOperationException("请输入 1 至 65535 之间的端口。");
-                if(current==entry && int.Parse(Port.Text)!=entry.Data.Port) {
-                    var updated=entry.Data with {Port=int.Parse(Port.Text)};
-                    store.Put(updated);entry.Data=updated;
+                if(current==entry) {
+                    if(!CommitEdits())return;
+                    if(!ValidPort()) throw new InvalidOperationException("请输入 1 至 65535 之间的端口。");
+                    if(string.IsNullOrWhiteSpace(ShareName.Text)) throw new InvalidOperationException("请输入共享名称。");
                 }
+                if(entry.MountError is string problem) throw new InvalidOperationException(problem);
                 if(current==entry && pfx!=null && entry.Data.Tls==TlsMode.Imported)
                     throw new InvalidOperationException("请先完成证书导入。");
-                if(entry.Data.Authentication && entry.PasswordDraft.Length>0) SaveCredential(entry);
+                if(entry.Data.Authentication) {
+                    if(entry.PasswordDraft.Length>0) SaveCredential(entry);
+                    if(!entry.HasCredential) throw new InvalidOperationException("请先为当前用户名保存密码。");
+                }
                 entry.Data.Validate();
             }
             entry.Busy=true;
@@ -137,21 +152,30 @@ public partial class MainWindow : Window {
         if(!entry.Running && !SettingsVisible && Missing(entry)!=null) {
             SettingsTab.IsChecked=true;
             Refresh();
+            if(entry.MountError!=null)ContentScroll.ScrollToEnd();
             return;
         }
         await Toggle(entry);
     }
     string? Missing(Entry entry) {
         if(!ValidPort())return "检查端口";
+        if(string.IsNullOrWhiteSpace(ShareName.Text))return "填写共享名";
+        if(entry.MountError!=null)return "检查附加目录";
         if(entry.Data.Tls==TlsMode.Imported && (pfx!=null||entry.Data.Certificate==null))return "导入证书";
-        if(entry.Data.Authentication && (string.IsNullOrWhiteSpace(entry.Data.Username)||
-            (entry.Data.Credential==null && entry.PasswordDraft.Length==0)))return "设置登录凭据";
+        if(entry.Data.Authentication && (string.IsNullOrWhiteSpace(entry.UserDraft)||
+            (!entry.HasCredential && entry.PasswordDraft.Length==0)))return "设置登录凭据";
         return null;
     }
-    void TabClick(object sender,RoutedEventArgs args) { Refresh(); ContentScroll.ScrollToTop(); }
+    void TabClick(object sender,RoutedEventArgs args) {
+        if(!CommitEdits()) return;
+        Refresh();
+        if(current?.MountError!=null && SettingsVisible) ContentScroll.ScrollToEnd();
+        else ContentScroll.ScrollToTop();
+    }
     bool SettingsVisible=>SettingsTab.IsChecked==true;
     bool Editable=>current!=null && !current.Running && !current.Busy;
-    void SelectEntry(Entry? entry) {
+    void SelectEntry(Entry? entry,bool flush=true) {
+        if(flush && current!=null && Items.Contains(current) && !CommitEdits())return;
         current=entry;
         filling=true;
         try {
@@ -170,7 +194,7 @@ public partial class MainWindow : Window {
                 RequireLogin.IsChecked=s.Authentication;
                 Basic.IsChecked=!s.Digest;
                 Digest.IsChecked=s.Digest;
-                LoginName.Text=s.Username;
+                LoginName.Text=entry.UserDraft;
                 LoginPassword.Password=entry.PasswordDraft;
             }
         } finally { filling=false; }
@@ -195,7 +219,7 @@ public partial class MainWindow : Window {
         Share s=current.Data;
         StateDot.Fill=StatusColor(current);
         StateLabel.Text=current.Busy?(current.Running?"停止中":"启动中"):(current.Running?"运行中":"已停止");
-        LogsButton.Visibility=VisibleIf(current.Logs.Length>0);
+        LogsButton.Visibility=VisibleIf(current.HasLogs);
         Overview.Visibility=VisibleIf(!SettingsVisible);
         Settings.Visibility=VisibleIf(SettingsVisible);
         Settings.IsEnabled=Editable;
@@ -219,7 +243,8 @@ public partial class MainWindow : Window {
     void RefreshFields() {
         if(current==null)return;
         var s=current.Data;
-        ShareTitle.Text=TitleFor(s); ShareTitle.ToolTip=ShareTitle.Text;
+        ShareTitle.Text=string.IsNullOrWhiteSpace(ShareName.Text)?"未命名共享":ShareName.Text;
+        ShareTitle.ToolTip=ShareTitle.Text;
         PortHint.Visibility=VisibleIf(!ValidPort());
         TlsHint.Visibility=VisibleIf(s.Tls==TlsMode.Generated);
         ImportPanel.Visibility=VisibleIf(s.Tls==TlsMode.Imported);
@@ -229,9 +254,11 @@ public partial class MainWindow : Window {
         LoginOptions.Visibility=VisibleIf(s.Authentication);
         LoginHint.Visibility=VisibleIf(!s.Authentication);
         BasicHint.Visibility=VisibleIf(!s.Digest&&s.Tls==TlsMode.Off);
-        LoginPassword.IsEnabled=!string.IsNullOrWhiteSpace(s.Username);
+        LoginPassword.IsEnabled=!string.IsNullOrWhiteSpace(current.UserDraft);
         SavePassword.IsEnabled=current.PasswordDraft.Length>0 && LoginPassword.IsEnabled;
-        PasswordState.Text=current.PasswordDraft.Length>0?"启动共享时会自动保存。":s.Credential==null?"尚未设置":"已设置，输入可更换";
+        PasswordState.Text=current.PasswordDraft.Length>0?"启动共享时会自动保存。":current.HasCredential?"已设置，输入可更换":"请为当前用户名设置密码";
+        MountHint.Text=current.MountError??"名称会成为连接地址中的路径。";
+        MountHint.Foreground=current.MountError!=null?PortHint.Foreground:(Brush)FindResource("Muted");
         string? missing=Missing(current);
         RunButton.Style=StyleFor(current.Running?typeof(Button):"Primary");
         RunButton.IsEnabled=!current.Busy && (current.Running||!SettingsVisible||missing==null);
@@ -239,16 +266,22 @@ public partial class MainWindow : Window {
         RunText.Text=current.Busy?StateLabel.Text:current.Running?"停止共享":(!SettingsVisible?missing:null)??"启动共享";
     }
     void RefreshSidebar() {
-        ShareRows.Children.Clear();
+        while(ShareRows.Children.Count>Items.Count) ShareRows.Children.RemoveAt(ShareRows.Children.Count-1);
         int running=Items.Count(i=>i.Running);
         tray?.Status(running);
         ShareCount.Text=Items.Count.ToString();
         RunningCount.Visibility=VisibleIf(running>0&&Items.Count>1);
         RunningCount.Text=$"{running} 个共享运行中";
         RemoveShare.Visibility=VisibleIf(Editable);
-        foreach(var entry in Items) {
+        for(int index=0;index<Items.Count;index++) {
+            var entry=Items[index];
             var s=entry.Data;
             bool selected=entry==current;
+            var key=(entry,s.Name,s.Port,s.Scheme,selected,entry.Running,entry.Busy);
+            if(index<ShareRows.Children.Count) {
+                if(ShareRows.Children[index] is Button rowButton && key.Equals(rowButton.Tag)) continue;
+                ShareRows.Children.RemoveAt(index);
+            }
             var row=new DockPanel();
             var dot=new Ellipse{Width=6,Height=6,Fill=StatusColor(entry),Margin=new Thickness(4,0,0,0)};
             DockPanel.SetDock(dot,Dock.Right);row.Children.Add(dot);
@@ -258,7 +291,7 @@ public partial class MainWindow : Window {
             titles.Children.Add(new TextBlock {Text=TitleFor(s),FontWeight=selected?FontWeights.SemiBold:FontWeights.Normal,TextTrimming=TextTrimming.CharacterEllipsis});
             titles.Children.Add(new TextBlock {Text=$"{s.Scheme.ToUpperInvariant()} · {s.Port}",Style=StyleFor("Caption"),FontSize=11,Margin=new Thickness(0,2,0,0)});
             row.Children.Add(titles);
-            var button=new Button {Content=row,HorizontalContentAlignment=HorizontalAlignment.Stretch,
+            var button=new Button {Content=row,Tag=key,HorizontalContentAlignment=HorizontalAlignment.Stretch,
                 Background=selected?ColorBrush("#B1243144"):Brushes.Transparent,BorderBrush=selected?(Brush)FindResource("Rim"):Brushes.Transparent,
                 Margin=new Thickness(0,1,0,2),Padding=new Thickness(10,8,10,8),ToolTip=s.Folder};
             button.Click+=(_,_)=>{if(entry!=current)SelectEntry(entry);};
@@ -272,20 +305,21 @@ public partial class MainWindow : Window {
                 menu.Items.Add(remove);
             }
             button.ContextMenu=menu;
-            ShareRows.Children.Add(button);
+            ShareRows.Children.Insert(index,button);
         }
     }
     void RenderMounts() {
         if(current==null) return;
         var s=current.Data;
         bool edit=SettingsVisible&&Editable;
-        MountPanel.Visibility=VisibleIf(edit||s.Mounts.Count>0);
+        var visible=edit?current.MountDraft??s.Mounts:s.Mounts;
+        MountPanel.Visibility=VisibleIf(edit||visible.Count>0);
         MountHint.Visibility=MountAdd.Visibility=VisibleIf(edit);
-        MountTitle.Text=s.Mounts.Count>0?$"附加目录（{s.Mounts.Count}）":"附加目录";
+        MountTitle.Text=visible.Count>0?$"附加目录（{visible.Count}）":"附加目录";
         MountRows.Children.Clear();
-        for(int i=0;i<s.Mounts.Count;i++) {
+        for(int i=0;i<visible.Count;i++) {
             int index=i;
-            var m=s.Mounts[index];
+            var m=visible[index];
             var line=new DockPanel{Margin=new Thickness(0,9,0,0)};
             var action=new Button{Style=StyleFor("IconButton"),Margin=new Thickness(8,0,0,0),VerticalAlignment=VerticalAlignment.Center};
             DockPanel.SetDock(action,Dock.Right);
@@ -301,6 +335,7 @@ public partial class MainWindow : Window {
             if(edit) {
                 var input=new TextBox{Text=m.Name,MaxLength=255};
                 input.TextChanged+=(_,_)=>EditMounts(list=>list[index]=list[index] with{Name=input.Text},false);
+                input.LostFocus+=CommitOnBlur;
                 var name=new DockPanel();
                 name.Children.Add(new TextBlock{Text="/",Margin=new Thickness(0,0,6,0)});
                 name.Children.Add(input);left.Children.Add(name);

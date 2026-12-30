@@ -1,6 +1,15 @@
-# HarborDAV 1.4.4 · Windows 11
+# HarborDAV 1.4.5 · Windows 11
 
-Windows 版使用 WPF 管理窗口、通知区域图标和 ASP.NET Core Kestrel。网页直接使用 HarborDAV 1.4.4 的 `browser.js`、图标和磨砂纹理。Windows 和 macOS 各自保存配置。使用步骤和连接示例见 [使用说明](README.txt)。
+Windows 版使用 WPF 管理窗口、通知区域图标和 ASP.NET Core Kestrel。网页沿用 1.4.4 的 `browser.js`、图标和磨砂纹理。Windows 和 macOS 各自保存配置。使用步骤和连接示例见 [使用说明](README.txt)。
+
+## 1.4.5 更新
+
+- 覆盖或删除前检查只读文件和子项，属性保存失败时回滚已执行的文件操作。允许只改变大小写的重命名。复制或覆盖文件时保留 Windows 隐藏属性。
+- 上传接收期间允许列目录和其他上传。提交前重新确认目标版本、路径与锁，避免覆盖先完成的写入。
+- 编辑用户名时保留旧凭据，提交新用户名与新密码时一起更新。无效的附加目录名留在输入框中，不会覆盖启动配置。共享状态文件清理失败时单独提醒。
+- 减少重复的属性和设置写入，复用目录枚举信息和侧栏行，日志有变化时才重新生成文本。
+
+沿用 1.4.4 的配置位置和 Windows 用户保护方式。在同一 Windows 账户运行新版即可读取已有设置。升级前请等待传输结束并从托盘退出旧版。
 
 ## 在 Windows 上构建
 
@@ -11,7 +20,7 @@ build.cmd arm64
 build.cmd x64
 ```
 
-直接运行 `build.cmd` 会构建两种架构。每个 `dist\HarborDAV-v1.4.4-Windows-11-*.zip` 内包含独立的 `HarborDAV.exe`、说明和第三方许可。无需安装 .NET 运行时。更新依赖时同步检查 `Licenses` 内的声明。构建脚本不对应用进行 Authenticode 签名。
+直接运行 `build.cmd` 会构建两种架构。每个 `dist\HarborDAV-v1.4.5-Windows-11-*.zip` 内包含独立的 `HarborDAV.exe`、说明和第三方许可。无需安装 .NET 运行时。更新依赖时同步检查 `Licenses` 内的声明。构建脚本不对应用进行 Authenticode 签名。
 
 ## 验证
 

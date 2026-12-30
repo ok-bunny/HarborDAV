@@ -125,7 +125,7 @@
         <TextBlock Style="{StaticResource Section}" Margin="2,0,0,7" Text="共享设置"/>
         <Border Style="{StaticResource Panel}">
          <StackPanel>
-          <Grid Style="{StaticResource SettingsLine}"><TextBlock Text="共享名称"/><TextBox Name="ShareName" Width="235" HorizontalAlignment="Right" MaxLength="120" TextChanged="Changed"/></Grid>
+          <Grid Style="{StaticResource SettingsLine}"><TextBlock Text="共享名称"/><TextBox Name="ShareName" Width="235" HorizontalAlignment="Right" MaxLength="120" TextChanged="Changed" LostFocus="CommitOnBlur"/></Grid>
           <Border Style="{StaticResource Rule}"/>
           <Grid Style="{StaticResource SettingsLine}"><TextBlock Text="打开应用时启动此共享"/><CheckBox Name="Resume" AutomationProperties.Name="打开应用时启动此共享" HorizontalAlignment="Right" Click="Changed"/></Grid>
          </StackPanel>
@@ -135,7 +135,7 @@
          <StackPanel>
           <Grid Style="{StaticResource SettingsLine}"><TextBlock Text="监听地址"/><ComboBox Name="Host" HorizontalAlignment="Right" Width="250" SelectionChanged="Changed"/></Grid>
           <Border Style="{StaticResource Rule}"/>
-          <Grid Style="{StaticResource SettingsLine}"><TextBlock Text="端口"/><TextBlock Name="PortHint" HorizontalAlignment="Right" Margin="0,0,106,0" Foreground="#FFBEB7" Text="请输入 1–65535"/><TextBox Name="Port" Width="94" MaxLength="5" HorizontalAlignment="Right" TextChanged="Changed" LostFocus="PortLostFocus"/></Grid>
+          <Grid Style="{StaticResource SettingsLine}"><TextBlock Text="端口"/><TextBlock Name="PortHint" HorizontalAlignment="Right" Margin="0,0,106,0" Foreground="#FFBEB7" Text="请输入 1–65535"/><TextBox Name="Port" Width="94" MaxLength="5" HorizontalAlignment="Right" TextChanged="Changed" LostFocus="CommitOnBlur"/></Grid>
           <Border Style="{StaticResource Rule}"/>
           <Grid Style="{StaticResource SettingsLine}"><TextBlock Text="HTTPS 证书"/><ComboBox Name="Tls" Width="250" HorizontalAlignment="Right" SelectionChanged="Changed"/></Grid>
           <TextBlock Name="TlsHint" Margin="16,0,16,11" Style="{StaticResource Caption}" Text="首次连接时，客户端可能需要手动信任自签名证书。"/>
@@ -198,7 +198,7 @@
           <Border Style="{StaticResource Rule}"/>
           <StackPanel Margin="16,12,12,12">
            <TextBlock Name="MountTitle" FontWeight="SemiBold"/>
-           <TextBlock Name="MountHint" Margin="0,4,0,0" Style="{StaticResource Caption}" Text="名称会成为连接地址中的路径。"/>
+           <TextBlock Name="MountHint" Margin="0,4,0,0" Style="{StaticResource Caption}" TextWrapping="Wrap" Text="名称会成为连接地址中的路径。"/>
            <StackPanel Name="MountRows"/>
            <Button Name="MountAdd" HorizontalAlignment="Left" Margin="0,10,0,0" Content="＋  添加附加目录…" Click="AddMounts"/>
           </StackPanel>

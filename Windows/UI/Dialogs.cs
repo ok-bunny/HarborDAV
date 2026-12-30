@@ -41,9 +41,10 @@ public partial class MainWindow {
         var text=new TextBox{IsReadOnly=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
             FontFamily=new FontFamily("Cascadia Mono, Consolas, Microsoft YaHei UI"),VerticalContentAlignment=VerticalAlignment.Top,Padding=new Thickness(12)};
         root.Children.Add(text);
+        long seen=-1;
         void Update() {
-            string content=string.Join(Environment.NewLine,item.Logs);
-            if(text.Text==content)return;
+            var content=item.ReadLog(ref seen);
+            if(content==null)return;
             bool last=text.VerticalOffset+text.ViewportHeight>=text.ExtentHeight-1;
             text.Text=content;
             if(last)text.ScrollToEnd();

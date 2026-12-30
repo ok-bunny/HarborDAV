@@ -15,7 +15,7 @@ popd
 exit /b 0
 :pack
 set "out=dist\win-%1"
-set "zip=dist\HarborDAV-v1.4.4-Windows-11-%1.zip"
+set "zip=dist\HarborDAV-v1.4.5-Windows-11-%1.zip"
 dotnet publish HarborDAV.csproj -c Release -r win-%1 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o "%out%" || exit /b 1
 tar.exe -a -cf "%zip%" -C "%out%" HarborDAV.exe README.txt Licenses || exit /b 1
 certutil.exe -hashfile "%zip%" SHA256

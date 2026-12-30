@@ -6,13 +6,19 @@ internal sealed class DavError(int status, string message) : Exception(message) 
     public int Status => status;
 }
 
-internal sealed record Node(string Disk,string Url,string Name,bool Root) {
-    public bool Folder => Directory.Exists(Disk);
-    public bool Exists => File.Exists(Disk) || Folder;
+internal sealed record Node(string Disk,string Url,string Name,bool Root, FileSystemInfo? Listed=null) {
+    // Listing snapshots are never used for write preconditions.
+    public bool Folder => Listed is null ? Directory.Exists(Disk) : (Listed.Attributes & FileAttributes.Directory)!=0;
+    public bool Exists => Listed!=null || File.Exists(Disk) || Folder;
     public string Href => Folder && Url!="/" ? Url+"/" : Url;
-    public DateTime Modified => File.GetLastWriteTimeUtc(Disk);
-    public string ETag => Folder ? $"\"d{Modified.Ticks:x}\"" : $"\"{new FileInfo(Disk).Length:x}-{Modified.Ticks:x}\"";
-    public bool Hidden => Name.StartsWith('.') || (File.GetAttributes(Disk)&FileAttributes.Hidden)!=0;
+    public FileAttributes Attributes => Listed?.Attributes ?? File.GetAttributes(Disk);
+    public DateTime Modified => Listed?.LastWriteTimeUtc ?? File.GetLastWriteTimeUtc(Disk);
+    public DateTime Created => Listed?.CreationTimeUtc ?? File.GetCreationTimeUtc(Disk);
+    public DateTime Accessed => Listed?.LastAccessTimeUtc ?? File.GetLastAccessTimeUtc(Disk);
+    public long Length => (Listed as FileInfo ?? new FileInfo(Disk)).Length;
+    public static string FileTag(long length,DateTime modified)=>$"\"{length:x}-{modified.Ticks:x}\"";
+    public string ETag => Folder ? $"\"d{Modified.Ticks:x}\"" : FileTag(Length,Modified);
+    public bool Hidden => Name.StartsWith('.') || (Attributes & FileAttributes.Hidden)!=0;
 }
 
 internal sealed class SharePaths {
@@ -56,19 +62,31 @@ internal sealed class SharePaths {
         && !value.StartsWith(".harbordav",StringComparison.OrdinalIgnoreCase) &&
         !value.Equals("System Volume Information",StringComparison.OrdinalIgnoreCase) &&
         !value.Equals("$RECYCLE.BIN",StringComparison.OrdinalIgnoreCase);
+    public static string? MountProblem(string root, IReadOnlyList<Mount> items, bool checkDisk) {
+        var seen=new Dictionary<string,string>(CI);
+        foreach(var mount in items) {
+            string name=mount.Name, dir=Normalize(mount.Folder);
+            if (!ValidName(name) || name.StartsWith('.') || name.Trim()!=name)
+                return "请填写有效的附加目录名称，首尾不能有空格。";
+            if (seen.ContainsKey(name)) return $"附加目录名称「{name}」重复。";
+            if (Under(root,dir) || seen.Values.Any(other=>Under(other,dir)||Under(dir,other)))
+                return $"附加目录「{name}」与其他目录重叠。";
+            seen.Add(name,dir);
+            if (!checkDisk) continue;
+            string entry=Path.Combine(root,name);
+            if ((Directory.Exists(entry) || File.Exists(entry))&&!CI.Equals(entry,dir))
+                return $"主目录中已有名为「{name}」的项目。";
+        }
+        return null;
+    }
     public SharePaths(Share share,string privateRoot) {
         root=Normalize(share.Folder);
         SafeRoot(root,privateRoot);
+        if (MountProblem(root,share.Mounts,true) is string problem) throw new InvalidDataException(problem);
         foreach(var mount in share.Mounts) {
-            string name=mount.Name, dir=Normalize(mount.Folder);
-            if (!ValidName(name) || name.StartsWith('.') || name.Trim()!=name || !mounts.TryAdd(name,dir))
-                throw new InvalidDataException("附加目录名称重复或含有无效字符。");
+            string dir=Normalize(mount.Folder);
             SafeRoot(dir,privateRoot,true);
-            if (Under(root,dir) || mounts.Any(x=>!CI.Equals(x.Key,name) && (Under(x.Value,dir)||Under(dir,x.Value))))
-                throw new InvalidDataException($"附加目录「{name}」与其他目录重叠。");
-            string entry=Path.Combine(root,name);
-            if ((Directory.Exists(entry) || File.Exists(entry))&&!CI.Equals(entry,dir))
-                throw new InvalidDataException($"主目录中已有名为「{name}」的项目。");
+            mounts.Add(mount.Name,dir);
         }
     }
     public static string[] Decode(string raw) {
@@ -106,7 +124,7 @@ internal sealed class SharePaths {
             if (!ValidName(file.Name) || (file.Attributes&FileAttributes.ReparsePoint)!=0 ||
                 (parent.Url=="/" && mounts.ContainsKey(file.Name))) continue;
             string url=parent.Url.TrimEnd('/')+"/"+Uri.EscapeDataString(file.Name);
-            yield return new Node(file.FullName,url,file.Name,mounts.Values.Any(m=>Under(m,file.FullName)));
+            yield return new Node(file.FullName,url,file.Name,mounts.Values.Any(m=>Under(m,file.FullName)),file);
         }
         if (includeMounts && parent.Url=="/") {
             foreach(var (name,dir) in mounts) {
@@ -119,12 +137,17 @@ internal sealed class SharePaths {
         }
     }
 
-    internal static void InspectTree(string directory) {
-        if(!Directory.Exists(directory)) return;
-        foreach(var entry in new DirectoryInfo(directory).EnumerateFileSystemInfos()) {
-            if (!ValidName(entry.Name) || (entry.Attributes&FileAttributes.ReparsePoint)!=0)
+    internal static void InspectTree(string path,bool requireWritable) {
+        Check(Directory.Exists(path)?new DirectoryInfo(path):new FileInfo(path),true);
+        void Check(FileSystemInfo item,bool top=false) {
+            var attr=item.Attributes;
+            if (attr==(FileAttributes)(-1)) throw new DavError(404,"找不到项目。");
+            if ((!top && !ValidName(item.Name)) || (attr&FileAttributes.ReparsePoint)!=0)
                 throw new DavError(403,"目录中含受保护的项目。");
-            if (entry is DirectoryInfo) InspectTree(entry.FullName);
+            if (requireWritable && (attr&FileAttributes.ReadOnly)!=0)
+                throw new DavError(403,"不能覆盖或删除只读项目。");
+            if ((attr&FileAttributes.Directory)==0) return;
+            foreach(var child in ((DirectoryInfo)item).EnumerateFileSystemInfos()) Check(child);
         }
     }
 }

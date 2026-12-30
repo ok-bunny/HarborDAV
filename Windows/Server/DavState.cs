@@ -5,12 +5,12 @@ using Microsoft.AspNetCore.Http;
 
 namespace HarborDAV;
 
-// All updates (including locks) are serialized per share by ShareServer.
+// Writers replace dictionaries instead of mutating a view in use by PROPFIND.
 internal sealed class DavState {
     static readonly XNamespace D="DAV:", M="urn:schemas-microsoft-com:";
     static readonly StringComparer CI=StringComparer.OrdinalIgnoreCase;
     readonly string file;
-    readonly Dictionary<string,Dictionary<string,string>> extra;
+    Dictionary<string,Dictionary<string,string>> extra;
     sealed record Lease(string Token,Node Target,bool Deep,XElement? Owner,DateTime Expires) {
         public bool Applies(string disk)=>Deep?SharePaths.Under(disk,Target.Disk):CI.Equals(disk,Target.Disk);
         public XElement Xml()=>new(D+"activelock",new XElement(D+"locktype",new XElement(D+"write")),
@@ -24,6 +24,12 @@ internal sealed class DavState {
         file=Path.Combine(state,"properties.json");
         extra=File.Exists(file) ? new(JsonSerializer.Deserialize<Dictionary<string,Dictionary<string,string>>>(File.ReadAllBytes(file))!,CI) : new(CI);
     }
+    DavState(DavState live) {
+        file=live.file;
+        extra=live.extra;
+        locks=[..live.locks];
+    }
+    public DavState Snapshot()=>new(this);
     public void Expire()=>locks.RemoveAll(x=>x.Expires<=DateTime.UtcNow);
     static bool Token(HttpRequest req, Lease lease) {
         string condition=req.Headers["If"].ToString();
@@ -33,19 +39,26 @@ internal sealed class DavState {
         if(locks.Any(x=>(x.Applies(node.Disk) || subtree&&SharePaths.Under(x.Target.Disk,node.Disk))&&!Token(req,x)))
             throw new DavError(423,"文件已锁定。");
     }
-    void Save()=>Store.Write(file,JsonSerializer.SerializeToUtf8Bytes(extra));
-    public void Removed(string disk) {
-        locks.RemoveAll(x=>SharePaths.Under(x.Target.Disk,disk));
-        var old=extra.Keys.Where(x=>SharePaths.Under(x,disk)).ToArray();
-        foreach(string key in old) extra.Remove(key);
-        if(old.Length>0) Save();
+    void Commit(Dictionary<string,Dictionary<string,string>> next) {
+        Store.Write(file,JsonSerializer.SerializeToUtf8Bytes(next));
+        extra=next;
     }
-    public void Transfer(string source,string dest,bool move,bool deep) {
-        Removed(dest);
-        foreach(var key in extra.Keys.Where(x=>deep?SharePaths.Under(x,source):CI.Equals(x,source)).ToList())
-            extra[dest+key[source.Length..]]=new(extra[key]);
-        if(move) Removed(source);
-        if(extra.Count!=0) Save();
+    public void Remove(string disk)=>Relocate(disk,null,true,true);
+    public void Relocate(string source,string? dest,bool move,bool deep) {
+        bool Affected(string path)=>(move && SharePaths.Under(path,source)) ||
+            (dest!=null && SharePaths.Under(path,dest));
+        if(extra.Count>0) {
+            Dictionary<string,Dictionary<string,string>>? next=null;
+            foreach (var (key,values) in extra) {
+                bool copy=dest!=null && (deep?SharePaths.Under(key,source):CI.Equals(key,source));
+                if(!copy && !Affected(key)) continue;
+                next??=new(extra,CI);
+                if(Affected(key)) next.Remove(key);
+                if(copy) next[dest+key[source.Length..]]=values;
+            }
+            if(next!=null) Commit(next);
+        }
+        locks.RemoveAll(x=>Affected(x.Target.Disk));
     }
     static async Task<XElement?> Read(HttpRequest req) {
         if(req.ContentLength>1024*1024) throw new DavError(413,"请求过大。");
@@ -81,16 +94,16 @@ internal sealed class DavState {
             new(D+"resourcetype",dir?new XElement(D+"collection"):null),
             new(D+"getcontenttype",dir?"httpd/unix-directory":ShareServer.Mime(node.Disk)),
             new(D+"getlastmodified",node.Modified.ToString("R",CultureInfo.InvariantCulture)),
-            new(D+"creationdate",File.GetCreationTimeUtc(node.Disk).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'",CultureInfo.InvariantCulture)),
+            new(D+"creationdate",node.Created.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'",CultureInfo.InvariantCulture)),
             new(D+"getetag",node.ETag),
-            new(M+"Win32FileAttributes",((uint)File.GetAttributes(node.Disk)).ToString("X8")),
-            new(M+"Win32CreationTime",File.GetCreationTimeUtc(node.Disk).ToString("R",CultureInfo.InvariantCulture)),
+            new(M+"Win32FileAttributes",((uint)node.Attributes).ToString("X8")),
+            new(M+"Win32CreationTime",node.Created.ToString("R",CultureInfo.InvariantCulture)),
             new(M+"Win32LastModifiedTime",node.Modified.ToString("R",CultureInfo.InvariantCulture)),
-            new(M+"Win32LastAccessTime",File.GetLastAccessTimeUtc(node.Disk).ToString("R",CultureInfo.InvariantCulture)),
+            new(M+"Win32LastAccessTime",node.Accessed.ToString("R",CultureInfo.InvariantCulture)),
             new(D+"supportedlock",new XElement(D+"lockentry",new XElement(D+"lockscope",new XElement(D+"exclusive")),new XElement(D+"locktype",new XElement(D+"write")))),
             new(D+"lockdiscovery",locks.Where(l=>l.Applies(node.Disk)).Select(l=>l.Xml()))
         ];
-        if(!dir) fields.Add(new(D+"getcontentlength",new FileInfo(node.Disk).Length));
+        if(!dir) fields.Add(new(D+"getcontentlength",node.Length));
         if(extra.TryGetValue(node.Disk,out var values)) foreach(var prop in values.Values) fields.Add(XElement.Parse(prop));
         var reply=Reply(node);
         if(query?.Element(D+"propname")!=null) reply.Add(PropStat("200 OK",fields.Select(x=>new XElement(x.Name))));
@@ -119,9 +132,11 @@ internal sealed class DavState {
     public async Task Patch(HttpContext ctx,Node node) {
         if(!node.Exists) throw new DavError(404,"找不到资源。");
         var request=await Read(ctx.Request)??throw new DavError(400,"缺少属性。");
-        var fields=new Dictionary<string,string>(extra.GetValueOrDefault(node.Disk)??new());
+        var old=extra.GetValueOrDefault(node.Disk);
+        var fields=old is null ? new Dictionary<string,string>() : new(old);
         var changed=new List<XElement>();
-        var changes=new List<Action>();
+        var changes=new Dictionary<string,DateTime>();
+        FileAttributes? attributes=null;
         foreach(var item in request.Elements()) {
             if(item.Name!=D+"set" && item.Name!=D+"remove") throw new DavError(400,"属性操作无效。");
             foreach(var field in item.Element(D+"prop")?.Elements()??[]) {
@@ -130,20 +145,12 @@ internal sealed class DavState {
                     if (!uint.TryParse(field.Value,NumberStyles.HexNumber,CultureInfo.InvariantCulture,out uint raw))
                         throw new DavError(400,"文件属性无效。");
                     const FileAttributes editable=FileAttributes.Hidden|FileAttributes.ReadOnly|FileAttributes.Archive;
-                    changes.Add(()=>{
-                        var attr=(File.GetAttributes(node.Disk)&~(editable|FileAttributes.Normal))|((FileAttributes)raw&editable);
-                        File.SetAttributes(node.Disk,attr==0?FileAttributes.Normal:attr);
-                    });
+                    var attr=(node.Attributes&~(editable|FileAttributes.Normal))|((FileAttributes)raw&editable);
+                    attributes=attr==0?FileAttributes.Normal:attr;
                 } else if(field.Name.Namespace==M && field.Name.LocalName is "Win32LastModifiedTime" or "Win32CreationTime" or "Win32LastAccessTime") {
                     if (!DateTimeOffset.TryParse(field.Value,CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal,out var stamp))
                         throw new DavError(400,"时间戳无效。");
-                    changes.Add(()=>{
-                        switch(field.Name.LocalName) {
-                            case "Win32LastModifiedTime":File.SetLastWriteTimeUtc(node.Disk,stamp.UtcDateTime);break;
-                            case "Win32CreationTime":File.SetCreationTimeUtc(node.Disk,stamp.UtcDateTime);break;
-                            case "Win32LastAccessTime":File.SetLastAccessTimeUtc(node.Disk,stamp.UtcDateTime);break;
-                        }
-                    });
+                    changes[field.Name.LocalName]=stamp.UtcDateTime;
                 } else if(item.Name==D+"remove") fields.Remove(field.Name.ToString());
                 else fields[field.Name.ToString()]=field.ToString(SaveOptions.DisableFormatting);
                 changed.Add(new XElement(field.Name));
@@ -151,9 +158,23 @@ internal sealed class DavState {
         }
         if(changed.Count==0) throw new DavError(400,"缺少属性。");
         if(fields.Count>256||fields.Values.Sum(v=>v.Length)>1024*1024) throw new DavError(507,"属性过大。");
-        foreach (var change in changes) change();
-        if(fields.Count>0) {extra[node.Disk]=fields;Save();}
-        else if(extra.Remove(node.Disk)) Save();
+        bool customChanged=(old?.Count??0)!=fields.Count || fields.Any(p=>old?.GetValueOrDefault(p.Key)!=p.Value);
+        FileChanges.Run(transaction=>{
+            foreach(var (name,stamp) in changes) {
+                switch(name) {
+                    case "Win32LastModifiedTime":transaction.Set(node.Modified,stamp,t=>File.SetLastWriteTimeUtc(node.Disk,t));break;
+                    case "Win32CreationTime":transaction.Set(node.Created,stamp,t=>File.SetCreationTimeUtc(node.Disk,t));break;
+                    case "Win32LastAccessTime":transaction.Set(node.Accessed,stamp,t=>File.SetLastAccessTimeUtc(node.Disk,t));break;
+                }
+            }
+            if(attributes.HasValue)
+                transaction.Set(node.Attributes,attributes.Value,a=>File.SetAttributes(node.Disk,a));
+            if(!customChanged) return;
+            var next=new Dictionary<string,Dictionary<string,string>>(extra,CI);
+            if(fields.Count==0) next.Remove(node.Disk);
+            else next[node.Disk]=fields;
+            Commit(next);
+        });
         var reply=Reply(node);
         reply.Add(PropStat("200 OK",changed));
         await Send(ctx,new XElement(D+"multistatus",reply));

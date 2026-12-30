@@ -8,30 +8,47 @@ namespace HarborDAV;
 
 public partial class MainWindow {
     bool ValidPort()=>int.TryParse(Port.Text,NumberStyles.None,CultureInfo.InvariantCulture,out int n) && n is >=1 and <=65535;
-    void PortLostFocus(object sender,RoutedEventArgs e) {
-        if(!filling && ValidPort() && Editable) Changed(sender,e);
-    }
+    void CommitOnBlur(object sender,RoutedEventArgs e)=>CommitEdits();
     void Changed(object sender,RoutedEventArgs e) {
         if(filling || current==null || !Editable)return;
+        if(sender==LoginName) {
+            current.UserDraft=LoginName.Text;
+            current.PasswordDraft="";
+            LoginPassword.Clear();
+        }
+        if(sender is TextBox) {RefreshFields();return;}
+        CommitEdits();
+    }
+    // Save only completed edits. An incomplete alias never replaces the last
+    // working configuration, even if a different field is saved in the meantime.
+    bool CommitEdits() {
+        if(filling || current==null || !Editable)return true;
         try {
             var old=current.Data;
-            bool changedUser=old.Username!=LoginName.Text;
+            var mounts=old.Mounts;
+            if(current.MountDraft is { } draft) {
+                current.MountError=SharePaths.MountProblem(old.Folder,draft,true);
+                if(current.MountError==null) {
+                    if(!draft.SequenceEqual(mounts))mounts=draft;
+                    current.MountDraft=null;
+                }
+            }
             var next=old with {
-                Name=ShareName.Text, Host=Host.SelectedIndex>=0?addresses[Host.SelectedIndex]:old.Host,
-                Port=ValidPort() && (!Port.IsKeyboardFocusWithin || sender!=Port)?int.Parse(Port.Text):old.Port,
+                Name=string.IsNullOrWhiteSpace(ShareName.Text)?old.Name:ShareName.Text,
+                Host=Host.SelectedIndex>=0?addresses[Host.SelectedIndex]:old.Host,
+                Port=ValidPort()?int.Parse(Port.Text):old.Port,
                 Tls=(TlsMode)Math.Max(0,Tls.SelectedIndex), ReadOnly=ReadOnly.IsChecked==true, ResumeOnLaunch=Resume.IsChecked==true,
-                Authentication=RequireLogin.IsChecked==true,Digest=Digest.IsChecked==true,Username=LoginName.Text,
-                Credential=changedUser?null:old.Credential
+                Authentication=RequireLogin.IsChecked==true,Digest=Digest.IsChecked==true,Mounts=mounts
             };
             if(old!=next) {
                 store.Put(next);
                 current.Data=next;
-                if(changedUser) {LoginPassword.Clear();current.PasswordDraft="";}
                 if(next.Tls!=TlsMode.Imported) {pfx=null;CertPassword.Clear();}
                 if(old.Name!=next.Name||old.Port!=next.Port||old.Tls!=next.Tls)RefreshSidebar();
             }
             RefreshFields();
-        } catch(Exception ex){SelectEntry(current);Error(ex);}
+            return true;
+        } catch(Exception ex){SelectEntry(current,false);Error(ex);return false;}
     }
     void PasswordChanged(object sender,RoutedEventArgs args) {
         if(filling||current==null)return;
@@ -43,7 +60,7 @@ public partial class MainWindow {
     }
     void SaveCredential(Entry item) {
         var s=item.Data;
-        var next=s with {Credential=Identity.Credentials(s.Id,s.Username,item.PasswordDraft)};
+        var next=s with {Username=item.UserDraft,Credential=Identity.Credentials(s.Id,item.UserDraft,item.PasswordDraft)};
         store.Put(next);item.Data=next;
         item.PasswordDraft="";
         if(current==item) { LoginPassword.Clear(); RefreshFields(); }
@@ -102,11 +119,12 @@ public partial class MainWindow {
     void EditMounts(Action<List<Mount>> edit,bool rebuild) {
         if(!Editable||current==null)return;
         try {
-            var next=current.Data with{Mounts=[..current.Data.Mounts]};
-            edit(next.Mounts);
-            store.Put(next);
-            current.Data=next;
-            if(rebuild) RenderMounts();
+            var items=new List<Mount>(current.MountDraft??current.Data.Mounts);
+            edit(items);
+            current.MountDraft=items;
+            current.MountError=SharePaths.MountProblem(current.Data.Folder,items,false);
+            if(rebuild) {CommitEdits();RenderMounts();}
+            else RefreshFields();
         }catch(Exception ex){RenderMounts();Error(ex);}
     }
     void AddMounts(object sender,RoutedEventArgs e) {
@@ -132,10 +150,18 @@ public partial class MainWindow {
         if(MessageBox.Show(this,$"仅移除「{TitleFor(entry.Data)}」的共享设置。文件夹及其中的文件会保留在磁盘上。","移除这个共享？",
             MessageBoxButton.OKCancel,MessageBoxImage.Question,MessageBoxResult.Cancel)!=MessageBoxResult.OK)return;
         try {
-            store.Remove(entry.Data);
-            Items.Remove(entry);
-            SelectEntry(entry==current?Items.FirstOrDefault():current);
+            string? warning=RemoveConfirmed(entry);
+            if(warning!=null)MessageBox.Show(this,warning,"HarborDAV",MessageBoxButton.OK,MessageBoxImage.Warning);
         } catch(Exception ex) {Error(ex);}
+    }
+    internal string? RemoveConfirmed(Entry entry) {
+        if(entry.Running||entry.Busy) throw new InvalidOperationException("请先停止共享。");
+        string? warning=store.Remove(entry.Data);
+        entry.PasswordDraft="";
+        Items.Remove(entry);
+        if(entry==current) SelectEntry(Items.FirstOrDefault(),false);
+        else RefreshSidebar();
+        return warning;
     }
     void OnKey(object sender,KeyEventArgs args) {
         if(args.Key==Key.O && Keyboard.Modifiers==ModifierKeys.Control) {AddFolders(sender,args);args.Handled=true;}

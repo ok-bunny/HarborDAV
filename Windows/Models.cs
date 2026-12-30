@@ -67,12 +67,20 @@ internal sealed class Store {
         try {
             File.WriteAllBytes(temp, data);
             File.Move(temp, path, true);
-        } finally { File.Delete(temp); }
+        } catch {
+            try { File.Delete(temp); } catch(IOException) { } catch(UnauthorizedAccessException) { }
+            throw;
+        }
     }
     public void Put(Share s) => Save(Shares.Select(old => old.Id == s.Id ? s : old));
-    public void Remove(Share s) {
+    public string? Remove(Share s) {
         Save(Shares.Where(x => x.Id != s.Id));
-        if (Directory.Exists(State(s.Id))) Directory.Delete(State(s.Id),true);
+        try {
+            if (Directory.Exists(State(s.Id))) Directory.Delete(State(s.Id),true);
+            return null;
+        } catch (Exception e) when(e is IOException or UnauthorizedAccessException) {
+            return "共享已移除，私有状态文件尚未清理。请在文件解除占用后检查 "+State(s.Id);
+        }
     }
 }
 

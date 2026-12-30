@@ -49,7 +49,7 @@ internal sealed class WebIndex(Share share,SharePaths paths) {
             try {
                 if(!show && item.Hidden) continue;
                 bool dir=item.Folder;
-                rows.Add(new(item.Name,dir,item.Modified.ToLocalTime(),dir?0:new FileInfo(item.Disk).Length));
+                rows.Add(new(item.Name,dir,item.Modified.ToLocalTime(),dir?0:item.Length));
             } catch(Exception e) when(e is IOException or UnauthorizedAccessException) { }
         }
         rows.Sort((x,y)=>{

@@ -36,7 +36,7 @@ internal static partial class Checks {
             store.Save([s,second]);
             var loaded=new Store(store.Root);
             Assert(loaded.Shares[0].Mounts.Single().Folder==extra,"storage");
-            var start=(Share share)=>ShareServer.StartAsync(share,store,line=>{if(args.Length>0)Console.Error.WriteLine(line);});
+            var start=(Share share)=>ShareServer.StartAsync(share,store,line=>{if(args.FirstOrDefault()=="client")Console.Error.WriteLine(line);});
             using var handler=new HttpClientHandler {UseProxy=false,AllowAutoRedirect=false};
             using var http=new HttpClient(handler){BaseAddress=new Uri(s.Address)};
             async Task<HttpResponseMessage> Send(string method,string path,int expected,string? body=null,params (string,string)[] headers) {
@@ -107,6 +107,7 @@ internal static partial class Checks {
                 await Send("GET","/bad%2fdata",403);
                 Assert(File.ReadAllText(Path.Combine(extra,"hello.txt"))=="hello","unrelated file lost");
                 Console.WriteLine("PASS nested upload, Unicode, conditional PUT, PROPPATCH, COPY/MOVE, locks, DELETE, protected paths");
+                await Consistency(http,s,store);
             }
             Directory.Move(extra,extra+".offline");
             await using(var server=await start(s with {ReadOnly=true})) {
